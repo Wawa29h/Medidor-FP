@@ -1,0 +1,47 @@
+[
+ {
+  "name": "JP1",
+  "net": "RELE2",
+  "len": 5.08
+ },
+ {
+  "name": "JP2",
+  "net": "RELE3",
+  "len": 5.08
+ },
+ {
+  "name": "JP3",
+  "net": "I_SENSE",
+  "len": 10.16
+ },
+ {
+  "name": "JP4",
+  "net": "GND",
+  "len": 5.08
+ },
+ {
+  "name": "JP5",
+  "net": "SCL",
+  "len": 7.62
+ },
+ {
+  "name": "JP6",
+  "net": "BTN",
+  "len": 10.16
+ },
+ {
+  "name": "JP7",
+  "net": "3V3",
+  "len": 5.08
+ },
+ {
+  "name": "JP8",
+  "net": "LED4",
+  "len": 7.62
+ },
+ {
+  "name": "JP9",
+  "net": "SDA",
+  "len": 7.62
+ }
+]

@@ -1,0 +1,6 @@
+# compilados de Arduino (se regeneran con arduino-cli compile)
+build/
+# respaldo de la memoria del ESP32 (4 MB)
+respaldo_esp32/
+# log en vivo del puerto serie (crece todo el tiempo)
+datos/serie.log

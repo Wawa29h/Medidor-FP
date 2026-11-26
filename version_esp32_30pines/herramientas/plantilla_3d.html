@@ -1,0 +1,569 @@
+<title>Medidor FP en 3D</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: banco de trabajo. Arriba la placa en 3D con su ficha de pieza al lado; abajo el simulador como un instrumento
+   (perillas a la izquierda, osciloscopio y lecturas a la derecha). */
+:root {
+  --bg: #eef0ec; --panel: #ffffff; --ink: #1d2522; --muted: #5d6a65; --line: #d5dbd6;
+  --copper: #b8642f; --signal: #2563a8; --hv: #c62f2f; --ok: #1f8a4c; --warn: #b7791f;
+  --lcd: #9fc23a; --lcd-ink: #1c2a0c; --scope: #0f1714; --scope-grid: #24332d;
+  --f-head: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+  --f-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+  --view: #dfe4df;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #141917; --panel: #1c2320; --ink: #e5ebe7; --muted: #9aa8a2; --line: #2e3833;
+  --copper: #e0884f; --signal: #6aa6e8; --hv: #f06464; --ok: #4cc47f; --warn: #e0a84a;
+  --lcd: #8fb32e; --lcd-ink: #142008; --scope: #0a100d; --scope-grid: #1f2b26; --view: #222a26; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #141917; --panel: #1c2320; --ink: #e5ebe7; --muted: #9aa8a2; --line: #2e3833;
+  --copper: #e0884f; --signal: #6aa6e8; --hv: #f06464; --ok: #4cc47f; --warn: #e0a84a;
+  --lcd: #8fb32e; --lcd-ink: #142008; --scope: #0a100d; --scope-grid: #1f2b26; --view: #222a26; color-scheme: dark }
+body { background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 15px; line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 20px 40px; }
+.wrap { max-width: 1240px; margin: 0 auto; display: grid; gap: 22px; }
+h1, h2 { font-family: var(--f-head); font-weight: 600; margin: 0; text-wrap: balance; letter-spacing: 0.01em; }
+h1 { font-size: 1.75rem; } h2 { font-size: 1.25rem; }
+.sub { color: var(--muted); margin: 4px 0 0; max-width: 72ch; }
+.eyebrow { font-family: var(--f-mono); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+.top { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; }
+@media (max-width: 900px) { .top { grid-template-columns: 1fr; } }
+.viewer { position: relative; background: var(--view); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; min-height: 380px; aspect-ratio: 16 / 10; max-width: 100%; }
+.viewer canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+.toolbar { position: absolute; left: 10px; top: 10px; display: flex; flex-wrap: wrap; gap: 6px; max-width: calc(100% - 20px); }
+.tb { font: 500 0.78rem var(--f-body); background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 4px; padding: 5px 9px; cursor: pointer; }
+.tb[aria-pressed="true"] { background: var(--ink); color: var(--panel); border-color: var(--ink); }
+.tb:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+.hint { position: absolute; right: 10px; bottom: 8px; font: 0.72rem var(--f-mono); color: var(--muted); background: var(--panel); padding: 2px 6px; border-radius: 3px; opacity: 0.9; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px; min-width: 0; }
+.info h2 { margin-top: 2px; }
+.info .val { font-family: var(--f-mono); color: var(--copper); font-size: 0.9rem; }
+.info p { margin: 8px 0 0; }
+.pins { font-family: var(--f-mono); font-size: 0.8rem; background: var(--bg); border-radius: 4px; padding: 6px 8px; margin-top: 8px; }
+.tag { display: inline-block; font: 500 0.7rem var(--f-mono); padding: 1px 6px; border-radius: 3px; border: 1px solid currentColor; margin-top: 8px; }
+.tag.hv { color: var(--hv); } .tag.sup { color: var(--warn); }
+.legend { display: grid; gap: 4px; margin-top: 12px; font-size: 0.8rem; color: var(--muted); }
+.legend span::before { content: ""; display: inline-block; width: 18px; height: 4px; border-radius: 2px; margin-right: 8px; vertical-align: middle; background: var(--c); }
+.sim { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 16px; }
+@media (max-width: 900px) { .sim { grid-template-columns: 1fr; } }
+.ctl { display: grid; gap: 14px; align-content: start; }
+.field label { display: flex; justify-content: space-between; gap: 8px; font-size: 0.85rem; font-weight: 500; }
+.field output { font-family: var(--f-mono); color: var(--copper); font-variant-numeric: tabular-nums; }
+.field input[type=range] { width: 100%; accent-color: var(--copper); }
+.field select { width: 100%; font: inherit; padding: 5px; border-radius: 4px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+.relays { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.relay { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; border: 1px solid var(--line); border-radius: 4px; padding: 6px; }
+.chk { display: flex; gap: 8px; align-items: flex-start; font-size: 0.85rem; }
+.note { font-size: 0.78rem; color: var(--muted); }
+.out { display: grid; gap: 14px; min-width: 0; }
+.scopebox { background: var(--scope); border-radius: 6px; padding: 8px; }
+.scopebox canvas { width: 100%; height: 230px; display: block; }
+.scopelg { display: flex; flex-wrap: wrap; gap: 14px; font: 0.75rem var(--f-mono); color: #b9c9c1; padding: 4px 6px 0; }
+.row2 { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 14px; }
+@media (max-width: 700px) { .row2 { grid-template-columns: 1fr; } }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 0.88rem; }
+th, td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+th:first-child, td:first-child { text-align: left; }
+th { font: 500 0.72rem var(--f-mono); text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+td.m { font-family: var(--f-mono); }
+.bad { color: var(--hv); } .good { color: var(--ok); } .meh { color: var(--warn); }
+.lcd { background: var(--lcd); color: var(--lcd-ink); font: 500 1.05rem/1.35 var(--f-mono); padding: 12px 14px; border-radius: 4px; border: 6px solid #22303a; white-space: pre; letter-spacing: 0.04em; overflow-x: auto; }
+.leds { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 12px; font-size: 0.75rem; color: var(--muted); }
+.led { display: grid; justify-items: center; gap: 4px; }
+.led i { width: 16px; height: 16px; border-radius: 50%; background: #444; border: 1px solid #0006; }
+.led.on.a i { background: #ffb020; box-shadow: 0 0 10px #ffb020; } .led.on.g i { background: #2ee66b; box-shadow: 0 0 10px #2ee66b; }
+.status { font-weight: 500; padding: 8px 10px; border-radius: 4px; background: var(--bg); }
+.status.bad { color: var(--hv); } .status.good { color: var(--ok); } .status.meh { color: var(--warn); }
+button.act { font: 600 0.85rem var(--f-body); background: var(--ink); color: var(--panel); border: 0; border-radius: 4px; padding: 8px 12px; cursor: pointer; }
+.assump { font-size: 0.85rem; color: var(--muted); }
+.ptab { width: 100%; margin-top: 8px; font-size: 0.8rem; }
+.ptab td, .ptab th { text-align: left; padding: 4px; vertical-align: top; }
+.ptab td:first-child { font-family: var(--f-mono); white-space: nowrap; }
+.netbtn { font: 500 0.78rem var(--f-mono); background: none; border: 1px solid var(--line); border-radius: 3px; padding: 1px 5px; color: var(--signal); cursor: pointer; }
+.netbtn.hv { color: var(--hv); }
+.steps { margin: 8px 0 0; padding-left: 20px; font-size: 0.84rem; }
+.steps li { margin: 4px 0; }
+.steps b { font-family: var(--f-mono); font-weight: 500; }
+.beep { color: var(--ok); } .nobeep { color: var(--hv); }
+.info h3 { font: 600 0.95rem var(--f-head); margin: 14px 0 0; }
+.info { max-height: 640px; overflow-y: auto; }
+.assump li { margin: 3px 0; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <div class="eyebrow">Medidor y corrector de factor de potencia · ESP32 · placa de una cara 100 × 100 mm</div>
+    <h1>Medidor FP en 3D</h1>
+    <p class="sub">La placa tal como quedó en MedidorFP.brd: las pistas, los pads y las piezas salen del archivo real. El ACS712 y el ZMPT101B van boca abajo. Toca una pieza para ver qué es. Abajo, el simulador muestra qué lee el ESP32 y cómo cambia el factor de potencia al meter capacitores con los relés.</p>
+  </header>
+
+  <section class="top">
+    <div class="viewer" id="viewer">
+      <div class="toolbar">
+        <button class="tb" id="bTop">Arriba</button>
+        <button class="tb" id="bIso">3D</button>
+        <button class="tb" id="bBottom">Cobre (abajo)</button>
+        <button class="tb" id="bMods" aria-pressed="true">Módulos</button>
+        <button class="tb" id="bNames" aria-pressed="false">Nombres</button>
+        <button class="tb" id="bHV" aria-pressed="false">Resaltar 120 V</button>
+        <select class="tb" id="netSel" aria-label="Elegir una red para probar"><option value="">Probar una red…</option></select>
+      </div>
+      <div class="hint">arrastra: girar · rueda: zoom · clic derecho: mover</div>
+    </div>
+    <aside class="card info" id="info" aria-live="polite">
+      <div class="eyebrow">Pieza</div>
+      <h2 id="iName">Toca una pieza</h2>
+      <div class="val" id="iVal"></div>
+      <div id="iBody"><p>Gira la placa con el mouse o el dedo. Usa “Módulos” para quitar el ESP32, el ZMPT101B y el ACS712 y ver lo que queda debajo, y “Cobre (abajo)” para ver las pistas.</p></div>
+      <div class="legend">
+        <span style="--c: var(--copper)">pistas de cobre (lado de abajo)</span>
+        <span style="--c: var(--hv)">120 V (fase y neutro)</span>
+        <span style="--c: #e6c229">puentes de alambre JP</span>
+      </div>
+    </aside>
+  </section>
+
+  <section class="card">
+    <div class="eyebrow">Simulador</div>
+    <h2>Qué mide el ESP32</h2>
+    <p class="sub">Modelo de la red de 60 Hz, el motor y los capacitores de corrección. Calcula la señal que llega a GPIO34 (ZMPT101B) y a GPIO35 (ACS712 por el divisor R1/R2), la pasa por el ADC de 12 bits con ruido y hace la misma cuenta que el programa: valor eficaz, potencia y FP.</p>
+    <div class="sim" style="margin-top:14px">
+      <div class="ctl">
+        <div class="field"><label for="vrms">Voltaje de la red <output id="oVrms"></output></label><input id="vrms" type="range" min="100" max="130" step="0.5" value="120"></div>
+        <div class="field"><label for="imot">Corriente del motor <output id="oImot"></output></label><input id="imot" type="range" min="0.05" max="1.6" step="0.01" value="0.40"></div>
+        <div class="field"><label for="pfm">FP del motor solo <output id="oPfm"></output></label><input id="pfm" type="range" min="0.40" max="1" step="0.01" value="0.70"></div>
+        <div class="field"><label for="acs">Sensor de corriente</label>
+          <select id="acs"><option value="30">ACS712-30A (el tuyo, 66 mV/A)</option><option value="20">ACS712-20A (100 mV/A)</option><option value="5">ACS712-05B (185 mV/A)</option></select></div>
+        <div>
+          <div class="field"><label>Relés de corrección (capacitores en paralelo al motor)</label></div>
+          <div class="relays">
+            <label class="relay"><input type="checkbox" id="k1"> R1 · 2 µF</label>
+            <label class="relay"><input type="checkbox" id="k2"> R2 · 4 µF</label>
+            <label class="relay"><input type="checkbox" id="k3"> R3 · 8 µF</label>
+          </div>
+        </div>
+        <label class="chk"><input type="checkbox" id="auto" checked> <span>Corrección automática: el ESP32 elige los relés para llegar a FP ≥ 0.95 sin pasarse a capacitivo.</span></label>
+        <label class="chk"><input type="checkbox" id="denoise"> <span>Restar el ruido en el código (se mide sin carga al arrancar y se descuenta).</span></label>
+        <button class="act" id="resetF" hidden>Cambiar el fusible F1</button>
+        <p class="note">Valores de los capacitores (2, 4 y 8 µF, 250 VAC) y que van después del ACS712 son supuestos del simulador; la placa solo deja el conector J2 para el módulo de relés.</p>
+      </div>
+      <div class="out">
+        <div class="scopebox">
+          <canvas id="scope" aria-label="Osciloscopio con las cuentas del ADC en GPIO34 y GPIO35"></canvas>
+          <div class="scopelg"><span style="color:#e0884f">━ GPIO34 voltaje (cuentas)</span><span style="color:#6aa6e8">━ GPIO35 corriente (cuentas)</span><span>2 ciclos de 60 Hz · 0–4095</span></div>
+        </div>
+        <div class="row2">
+          <div>
+            <div class="status" id="status"></div>
+            <table style="margin-top:10px">
+              <thead><tr><th>Magnitud</th><th>Real</th><th>Mide el ESP32</th><th>Error</th></tr></thead>
+              <tbody id="tbl"></tbody>
+            </table>
+            <p class="note" id="adcNote"></p>
+          </div>
+          <div>
+            <div class="lcd" id="lcd"></div>
+            <div class="leds" id="leds"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="eyebrow">Supuestos de esta vista</div>
+    <ul class="assump">
+      <li>Medidas de los módulos típicas, no de los tuyos: ZMPT101B 49.5 × 19.4 mm, ACS712 31 × 13 mm, ESP32 de 30 pines con filas a 25.4 mm.</li>
+      <li>Alturas con los módulos boca abajo: ZMPT101B a 17 mm de la placa y ACS712 a 13 mm (tira hembra alta). El transformador y la bornera verde quedan colgando hacia la placa.</li>
+      <li>Borneras KF7.62 según el plano de KEFA. Portafusible con patas a 22.5 mm. El ADC del ESP32 se toma lineal; el real se curva en los extremos, por eso tus centros salen en 1850–2000 y no en 2048.</li>
+    </ul>
+  </section>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+const D = __DATA__;
+const HV = new Set(["L_IN", "FASE", "NEUTRO"]);
+const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+// ------------------------------------------------------------------ descripciones de cada pieza
+const DESC = {
+  J3: ["Entrada de la red (120 V)", "Bornera KF7.62 de 2 tornillos (7.62 mm entre patas). Pin 1 = fase de la clavija, pin 2 = neutro.", "hv"],
+  F1: ["Fusible de 1 A", "Portafusible 5×20 mm. La fase pasa por aquí antes de llegar a los módulos y al motor. Si hay un corto o pasa demasiada corriente, el alambre interno se funde y corta.", "hv"],
+  J4: ["Salida al ZMPT101B", "Fase y neutro hacia la bornera verde del ZMPT101B (los cables suben por el borde izquierdo).", "hv"],
+  J5: ["Salida al motor y al ACS712", "Pin 1 = neutro hacia el motor. Pin 2 = fase hacia el ACS712 (y de ahí al motor). Bornera KF7.62.", "hv"],
+  U1: ["ESP32 DevKit (30 pines)", "El cerebro: lee GPIO34 (voltaje) y GPIO35 (corriente), calcula el FP y maneja LEDs, pantalla y relés. USB hacia el borde de abajo para programarlo con la placa armada."],
+  U2: ["ZMPT101B · sensor de voltaje (boca abajo)", "Baja los 120 V a una señal pequeña centrada en 1.65 V que entra a GPIO34. Va boca abajo: el transformador y la bornera verde cuelgan hacia la placa, por eso necesita tira hembra alta.", "sup",
+    "Pines en la placa, de abajo hacia arriba: GND · GND · OUT · VCC (3.3 V)\nEn el módulo se leen al revés porque va volteado."],
+  U3: ["ACS712 · sensor de corriente (boca abajo)", "La corriente del motor pasa por su bornera; entrega 2.5 V + 66 mV por amperio (modelo 30A). Esa señal baja por R1/R2 a GPIO35.", "sup",
+    "Pines en la placa, de abajo hacia arriba: GND · OUT · VCC (5 V)\nSi lo pones al revés se cruzan 5 V y GND."],
+  R1: ["Divisor, parte de arriba", "Con R2 baja la salida del ACS712 a 2/3: 5 V se vuelven 3.33 V, lo máximo que aguanta el ESP32."],
+  R2: ["Divisor, parte de abajo", "Junto con R1 forma el divisor. Sin él, un pico del ACS712 podría dañar GPIO35."],
+  C1: ["Desacople del ZMPT101B", "Tanquecito de 100 nF pegado al VCC del ZMPT: rellena los bajones rápidos de los 3.3 V para que la medición no tiemble."],
+  C2: ["Desacople del ACS712", "100 nF junto al VCC del ACS712. Absorbe los temblores rápidos de los 5 V."],
+  C3: ["Reserva de 5 V", "Electrolítico de 10 µF: tanque más grande para bajones más largos. Tiene polaridad: + en el pad cuadrado."],
+  C4: ["Filtro de GPIO34", "10 nF a tierra: manda al piso el ruido de alta frecuencia y deja pasar los 60 Hz."],
+  C5: ["Filtro de GPIO35", "10 nF a tierra en la señal de corriente. Ayuda con el ACS712-30A, cuya señal es casi del tamaño del ruido."],
+  R3: ["Resistencia del LED D1", "220 Ω: limita la corriente del LED."], R4: ["Resistencia del LED D2", "220 Ω."], R5: ["Resistencia del LED D3", "220 Ω."], R6: ["Resistencia del LED D4", "220 Ω."],
+  D1: ["LED bobina 1", "Prende cuando la bobina del relé 1 está activa."], D2: ["LED bobina 2", "Prende cuando la bobina del relé 2 está activa."],
+  D3: ["LED bobina 3", "Prende cuando la bobina del relé 3 está activa."], D4: ["LED FP ≥ 0.95", "Prende cuando el factor de potencia medido llega a 0.95."],
+  SW1: ["Pulsador", "Va a GPIO13 con la pull-up interna. Solo se usan dos patas en diagonal."],
+  J1: ["Conector de la pantalla LCD", "GND · VCC · SDA · SCL (I2C en GPIO21 y GPIO22)."],
+  J2: ["Conector del módulo de relés", "VCC · GND · IN1 · IN2 · IN3 · IN4 (GPIO16 a GPIO19). Opcional."],
+};
+const descOf = (n) => DESC[n] || (n.startsWith("JP") ? ["Puente de alambre", "La placa es de una sola cara; este tramo cruza por arriba con un cable aislado."] : [n, ""]);
+
+// ------------------------------------------------------------------ escena
+const view = document.getElementById("viewer");
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+view.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(35, 1, 1, 2000);
+const controls = new THREE.OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.target.set(0, 4, 0);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x445048, 0.75));
+const sun = new THREE.DirectionalLight(0xffffff, 0.75); sun.position.set(60, 140, 90); scene.add(sun);
+const fill = new THREE.DirectionalLight(0xffffff, 0.35); fill.position.set(-80, -90, -60); scene.add(fill);
+
+const { BW, BH } = D, T = 1.6;
+const W = (x, y, h = 0) => new THREE.Vector3(x - BW / 2, h, BH / 2 - y);
+const mat = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.6, metalness: 0.05, ...o });
+const M = {
+  fr4: mat(0xcdbf8f, { roughness: 0.8 }), copper: mat(0xc8783c, { metalness: 0.6, roughness: 0.35 }), tin: mat(0xc9ccd0, { metalness: 0.8, roughness: 0.3 }),
+  hv: mat(0xd23a3a, { metalness: 0.4, roughness: 0.4, emissive: 0x3a0000 }), black: mat(0x1c1c1f), gold: mat(0xd4a64a, { metalness: 0.8, roughness: 0.3 }),
+  silver: mat(0xb8bcc2, { metalness: 0.85, roughness: 0.3 }), green: mat(0x1f8a4c), wire: mat(0xe6c229),
+};
+
+// placa con sus agujeros
+const shape = new THREE.Shape();
+shape.moveTo(-BW / 2, -BH / 2); shape.lineTo(BW / 2, -BH / 2); shape.lineTo(BW / 2, BH / 2); shape.lineTo(-BW / 2, BH / 2); shape.closePath();
+const addHole = (x, y, r) => { const h = new THREE.Path(); h.absarc(x - BW / 2, y - BH / 2, r, 0, Math.PI * 2, true); shape.holes.push(h); };
+for (const p of D.pads) addHole(p.x, p.y, p.d / 2);
+for (const [x, y, d] of D.holes) addHole(x, y, d / 2);
+const boardGeo = new THREE.ExtrudeGeometry(shape, { depth: T, bevelEnabled: false, curveSegments: 10 });
+const board = new THREE.Mesh(boardGeo, M.fr4); board.rotation.x = -Math.PI / 2; board.position.y = -T; scene.add(board);
+
+// cobre (cara de abajo)
+const copperGroup = new THREE.Group(); scene.add(copperGroup);
+const trackMeshes = [];
+const hvMeshes = [];
+const yCu = -T - 0.04;
+for (const [n, x1, y1, x2, y2, w] of D.tracks) {
+  const a = W(x1, y1, yCu), b = W(x2, y2, yCu), L = a.distanceTo(b), m = HV.has(n) ? M.copper.clone() : M.copper;
+  if (L > 1e-3) { const box = new THREE.Mesh(new THREE.BoxGeometry(L, 0.06, w), m);
+    box.position.copy(a).lerp(b, 0.5); box.rotation.y = -Math.atan2(b.z - a.z, b.x - a.x); copperGroup.add(box); if (HV.has(n)) hvMeshes.push(box);
+    box.userData.net = n; trackMeshes.push(box); }
+  for (const q of [a, b]) { const c = new THREE.Mesh(new THREE.CircleGeometry(w / 2, 16), m); c.rotation.x = Math.PI / 2; c.position.copy(q); copperGroup.add(c); if (HV.has(n)) hvMeshes.push(c);
+    c.userData.net = n; trackMeshes.push(c); }
+}
+for (const p of D.pads) {
+  const ring = new THREE.Mesh(new THREE.RingGeometry(p.d / 2, p.D / 2 + (p.sq ? 0.15 : 0), p.sq ? 4 : 24, 1, p.sq ? Math.PI / 4 : 0), M.tin);
+  ring.rotation.x = Math.PI / 2; ring.position.copy(W(p.x, p.y, yCu - 0.02)); copperGroup.add(ring);
+}
+// serigrafia arriba (contornos de las piezas) y ranura opcional
+const silkPts = [];
+for (const [, x1, y1, x2, y2] of D.silk) silkPts.push(W(x1, y1, 0.03), W(x2, y2, 0.03));
+for (const [, x, y, r] of D.circ) for (let k = 0; k < 28; k++) { const a1 = (k / 28) * Math.PI * 2, a2 = ((k + 1) / 28) * Math.PI * 2;
+  silkPts.push(W(x + r * Math.cos(a1), y + r * Math.sin(a1), 0.03), W(x + r * Math.cos(a2), y + r * Math.sin(a2), 0.03)); }
+scene.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(silkPts), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 })));
+for (const [a, b] of D.slot) { const A = W(a[0], a[1], 0.04), B = W(b[0], b[1], 0.04), L = A.distanceTo(B);
+  const s = new THREE.Mesh(new THREE.BoxGeometry(L, 0.05, D.slotW), mat(0x56605b, { transparent: true, opacity: 0.6 }));
+  s.position.copy(A).lerp(B, 0.5); s.rotation.y = -Math.atan2(B.z - A.z, B.x - A.x); scene.add(s); }
+// zona de 120 V marcada (se ve con "Resaltar 120 V")
+const hvZone = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0xd23a3a, transparent: true, opacity: 0.16, depthWrite: false }));
+hvZone.rotation.x = -Math.PI / 2; hvZone.scale.set(43, 54, 1); hvZone.position.copy(W(21.5, 27, 0.05)); hvZone.visible = false; scene.add(hvZone);
+
+// ------------------------------------------------------------------ piezas
+const pickables = [], groups = {}, moduleGroups = [], labels = [], ledMats = {};
+let fuseGlass, fuseWire;
+function part(e) {
+  const g = new THREE.Group(); g.position.copy(W(e.x, e.y)); g.rotation.y = (e.r * Math.PI) / 180; g.userData.ref = e.n; scene.add(g); groups[e.n] = g; return g;
+}
+// caja en coordenadas de la huella: w a lo largo de x, d a lo largo de y de la huella, desde la altura y0
+function box(g, w, h, d, lx, ly, y0, m) { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(lx, y0 + h / 2, -ly); g.add(b); return b; }
+function cyl(g, r, h, lx, ly, y0, m, axis = "y", seg = 20) {
+  const c = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, seg), m);
+  if (axis === "x") c.rotation.z = Math.PI / 2; if (axis === "z") c.rotation.x = Math.PI / 2;
+  c.position.set(lx, axis === "y" ? y0 + h / 2 : y0, -ly); g.add(c); return c; }
+function label(g, text, h) {
+  const cv = document.createElement("canvas"); cv.width = 256; cv.height = 64; const c = cv.getContext("2d");
+  c.fillStyle = "rgba(20,25,23,0.85)"; c.fillRect(0, 8, 256, 48); c.fillStyle = "#fff"; c.font = "600 34px IBM Plex Sans, Arial"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(text, 128, 33);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), depthTest: false })); s.scale.set(10, 2.5, 1); s.position.set(0, h, 0);
+  s.visible = false; s.renderOrder = 10; g.add(s); labels.push(s); }
+const BANDS = { "10k": [0x6b3a1e, 0x111111, 0xe07b17], "20k": [0xc62828, 0x111111, 0xe07b17], "220R": [0xc62828, 0xc62828, 0x6b3a1e] };
+
+for (const e of D.els) {
+  const g = part(e), p = e.p;
+  if (p === "ESP32_DEVKIT30") {
+    for (const s of [-1, 1]) box(g, 2.54, 8.5, 38.1, s * 12.7, 0, 0, M.black);
+    box(g, 28.2, 1.6, 51.5, 0, 0.45, 8.5, mat(0x1d2a3a));
+    box(g, 16, 2.6, 17.5, 0, 10.8, 10.1, M.silver);
+    box(g, 17, 0.1, 5, 0, 22.8, 10.11, M.gold);
+    box(g, 7.5, 2.8, 5.5, 0, -23.2, 10.1, M.silver);
+    for (const s of [-1, 1]) box(g, 3, 1.4, 2.4, s * 8.5, -20.5, 10.1, M.black);
+    label(g, "ESP32", 16); moduleGroups.push(g);
+  } else if (p === "MOD_ZMPT101B") {
+    const H = 17;
+    box(g, 10.2, 11, 2.54, 0, 0, 0, M.black);
+    for (let k = 0; k < 4; k++) box(g, 0.64, H - 11, 0.64, -3.81 + k * 2.54, 0, 11, M.gold);
+    box(g, 19.4, 1.6, 49.5, 0, 22.25, H, mat(0x1f4fa8));
+    box(g, 15, 13, 16, 0, 22, H - 13, mat(0x2b2f36));
+    box(g, 10, 9.5, 7.5, 0, 43, H - 9.5, M.green);
+    for (const s of [-1, 1]) cyl(g, 1.4, 0.6, s * 2.5, 43, H - 9.5 - 0.6, M.silver);
+    box(g, 6.5, 4.5, 6.5, 5, 7, H - 4.5, mat(0x2a63c9)); box(g, 5, 1.5, 4, -4, 6, H - 1.5, M.black);
+    label(g, "ZMPT101B", H + 6); moduleGroups.push(g);
+  } else if (p === "MOD_ACS712") {
+    const H = 13;
+    box(g, 7.6, 8.5, 2.54, 0, 0, 0, M.black);
+    for (let k = 0; k < 3; k++) box(g, 0.64, H - 8.5, 0.64, -2.54 + k * 2.54, 0, 8.5, M.gold);
+    box(g, 13, 1.6, 31, 0, 13, H, mat(0xb3262e));
+    box(g, 8, 9, 10, 0, 25, H - 9, mat(0x1f6fb3));
+    for (const s of [-1, 1]) cyl(g, 1.3, 0.6, s * 2.5, 26, H - 9.6, M.silver);
+    box(g, 4, 1.5, 5, 0, 12, H - 1.5, M.black);
+    label(g, "ACS712", H + 6); moduleGroups.push(g);
+  } else if (p === "KF762_2P") {
+    box(g, 15.24, 7.8, 12, 0, 4, 0, M.green);
+    for (const x of [-7.3, 0, 7.3]) box(g, 0.7, 12.4, 12, x, 4, 0, M.green);
+    for (const s of [-1, 1]) { cyl(g, 2.1, 0.8, s * 3.81, 3, 7.8, M.silver); box(g, 3.4, 0.3, 0.5, s * 3.81, 3, 8.65, M.black);
+      box(g, 4.2, 3.6, 0.4, s * 3.81, 10.05, 2.2, M.black); }
+    label(g, e.n, 16);
+  } else if (p === "FUSE_5X20") {
+    box(g, 30, 5, 9.5, 0, 0, 0, M.black);
+    for (const s of [-1, 1]) box(g, 3, 4, 6, s * 9.5, 0, 4.5, M.silver);
+    fuseGlass = cyl(g, 2.5, 15, 0, 0, 8, mat(0xdfefff, { transparent: true, opacity: 0.35, roughness: 0.05 }), "x");
+    fuseWire = cyl(g, 0.12, 15, 0, 0, 8, M.silver, "x", 6);
+    for (const s of [-1, 1]) cyl(g, 2.6, 3, s * 8.7, 0, 8, M.silver, "x");
+    label(g, "F1 · 1 A", 15);
+  } else if (p === "R0207_10") {
+    for (const s of [-1, 1]) { cyl(g, 0.3, 1.6, s * 5.08, 0, 0, M.silver, "y", 6); cyl(g, 0.3, 1.95, s * 4.1, 0, 1.6, M.silver, "x", 6); }
+    cyl(g, 1.25, 6.3, 0, 0, 1.6, mat(0xd8c49b), "x");
+    const b = BANDS[e.v] || BANDS["220R"]; [-1.8, -0.9, 0].forEach((x, i) => cyl(g, 1.3, 0.5, x, 0, 1.6, mat(b[i]), "x")); cyl(g, 1.3, 0.5, 1.9, 0, 1.6, M.gold, "x");
+    label(g, e.n, 6);
+  } else if (p === "C050-025X050") {
+    for (const s of [-1, 1]) cyl(g, 0.25, 3.2, s * 2.54, 0, 0, M.silver, "y", 6);
+    cyl(g, 2.6, 1.6, 0, 0, 5.6, mat(e.v === "10nF" ? 0x2f6db5 : 0xd9822b), "z");
+    label(g, e.n, 11);
+  } else if (p === "E2.5-6.3") {
+    cyl(g, 2.5, 11, 0, 0, 0.3, mat(0x1d3a7a)); box(g, 0.8, 11, 1.5, 2.2, 0, 0.3, mat(0x9aa3ad)); cyl(g, 2.3, 0.1, 0, 0, 11.3, M.silver);
+    label(g, e.n, 15);
+  } else if (p === "LED5MM") {
+    const col = e.n === "D4" ? 0x2ee66b : 0xffb020, m = mat(col, { transparent: true, opacity: 0.85, emissive: 0x000000, roughness: 0.2 });
+    ledMats[e.n] = { m, col };
+    for (const s of [-1, 1]) cyl(g, 0.25, 2, s * 1.27, 0, 0, M.silver, "y", 6);
+    cyl(g, 2.5, 5, 0, 0, 2, m); const dome = new THREE.Mesh(new THREE.SphereGeometry(2.5, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), m); dome.position.set(0, 7, 0); g.add(dome);
+    cyl(g, 2.9, 0.8, 0, 0, 2, m);
+    label(g, e.n, 13);
+  } else if (p === "TACT6X6") {
+    box(g, 6, 3.5, 6, 0, 0, 0, M.black); cyl(g, 1.75, 1.5, 0, 0, 3.5, mat(0x3a3f44)); label(g, "SW1", 8);
+  } else if (p === "CON4_LCD" || p === "CON6_RELE") {
+    const n = p === "CON4_LCD" ? 4 : 6, w = (n - 1) * 2.54;
+    box(g, n * 2.54, 2.5, 2.54, 0, 0, 0, M.black);
+    for (let k = 0; k < n; k++) box(g, 0.64, 11, 0.64, -w / 2 + k * 2.54, 0, -2.5, M.gold);
+    label(g, e.n === "J1" ? "J1 · LCD" : "J2 · RELÉS", 12);
+  } else if (p.startsWith("PUENTE_")) {
+    const L = parseFloat(p.slice(7)), h = Math.min(4, 1.5 + L * 0.12);
+    const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(-L / 2, 0, 0), new THREE.Vector3(-L / 2 + 0.2, h * 0.8, 0), new THREE.Vector3(0, h, 0), new THREE.Vector3(L / 2 - 0.2, h * 0.8, 0), new THREE.Vector3(L / 2, 0, 0)]);
+    g.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.45, 8, false), M.wire)); label(g, e.n, h + 3);
+  }
+  g.traverse((o) => { if (o.isMesh) pickables.push(o); });
+}
+
+trackMeshes.forEach((m) => pickables.push(m));
+for (const p of D.pads) { const k = new THREE.Mesh(new THREE.CircleGeometry(p.D / 2 + 0.3, 16), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
+  k.rotation.x = -Math.PI / 2; k.position.copy(W(p.x, p.y, 0.1)); k.userData.pad = p; scene.add(k); pickables.push(k); }
+// cables de 120 V: J4 -> bornera del ZMPT101B, J5 -> bornera del ACS712 y al motor, J3 -> clavija
+const padW = (el, pd) => { const p = D.pads.find((q) => q.e === el && q.p === pd); return p; };
+const modPoint = (el, lx, ly, h) => { const e = D.els.find((q) => q.n === el), a = (e.r * Math.PI) / 180;
+  return W(e.x + lx * Math.cos(a) - ly * Math.sin(a), e.y + lx * Math.sin(a) + ly * Math.cos(a), h); };
+const cables = new THREE.Group(); scene.add(cables);
+function cable(pts, color) { const c = new THREE.CatmullRomCurve3(pts); cables.add(new THREE.Mesh(new THREE.TubeGeometry(c, 60, 0.9, 8, false), mat(color, { roughness: 0.5 }))); }
+const FASE = 0xc0392b, NEU = 0xeeeeee;
+{
+  const ent = (el, pd) => { const p = padW(el, pd); return W(p.x - 10.3, p.y, 3.8); };
+  const zT = (lx) => modPoint("U2", lx, 47.5, 12.5), aT = (lx) => modPoint("U3", lx, 30.5, 8.5);
+  const e41 = ent("J4", "1"), e42 = ent("J4", "2");
+  cable([e41, e41.clone().add(new THREE.Vector3(-6, 2, 0)), new THREE.Vector3(-BW / 2 - 6, 10, zT(-2.5).z), zT(-2.5).clone().add(new THREE.Vector3(-1, 0, 0)), zT(-2.5)], FASE);
+  cable([e42, e42.clone().add(new THREE.Vector3(-4, 3, 0)), new THREE.Vector3(-BW / 2 - 4, 11, zT(2.5).z), zT(2.5).clone().add(new THREE.Vector3(-1, 0, 0)), zT(2.5)], NEU);
+  const e51 = ent("J5", "2"), e52 = ent("J5", "1"); // e51 = fase (pin 2), e52 = neutro (pin 1)
+  cable([e51, e51.clone().add(new THREE.Vector3(-8, 2, 0)), new THREE.Vector3(-BW / 2 - 8, 7, aT(-2.5).z), aT(-2.5).clone().add(new THREE.Vector3(-1, 0, 0)), aT(-2.5)], FASE);
+  // motor afuera de la placa
+  const motor = new THREE.Group(); motor.position.copy(W(-34, 10, 12)); scene.add(motor); motor.userData.ref = "MOTOR";
+  const mb = new THREE.Mesh(new THREE.CylinderGeometry(11, 11, 26, 28), mat(0x6d7780, { metalness: 0.5 })); mb.rotation.x = Math.PI / 2; motor.add(mb);
+  const sh = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 8, 12), M.silver); sh.rotation.x = Math.PI / 2; sh.position.z = 17; motor.add(sh);
+  motor.traverse((o) => { if (o.isMesh) pickables.push(o); }); label(motor, "MOTOR", 16);
+  const mIn = W(-28, 18, 16);
+  cable([e52, e52.clone().add(new THREE.Vector3(-6, 1, 0)), mIn.clone().add(new THREE.Vector3(2, 2, 0)), mIn], NEU);
+  cable([aT(2.5), aT(2.5).clone().add(new THREE.Vector3(-3, 0, 0)), new THREE.Vector3(-BW / 2 - 10, 9, aT(2.5).z + 6), mIn.clone().add(new THREE.Vector3(-2, 3, 0)), mIn.clone().add(new THREE.Vector3(-1, 0, 0))], FASE);
+  // clavija
+  const e31 = ent("J3", "1"), e32 = ent("J3", "2"), plug = W(-34, -14, 4);
+  cable([e31, e31.clone().add(new THREE.Vector3(-8, 1, 0)), plug.clone().add(new THREE.Vector3(6, 0, -1))], FASE);
+  cable([e32, e32.clone().add(new THREE.Vector3(-9, 1, 0)), plug.clone().add(new THREE.Vector3(6, 0, 1))], NEU);
+  const pl = new THREE.Mesh(new THREE.BoxGeometry(12, 8, 9), M.black); pl.position.copy(plug); scene.add(pl);
+  for (const s of [-1, 1]) { const b = new THREE.Mesh(new THREE.BoxGeometry(9, 0.6, 2), M.silver); b.position.copy(plug).add(new THREE.Vector3(-10, 0, s * 3)); scene.add(b); }
+  DESC.MOTOR = ["Motor (afuera de la placa)", "La fase le llega desde la segunda bornera del ACS712 y el neutro desde J5 pin 2. Todo lo que gasta pasa por el ACS712 y por F1.", "hv"];
+}
+
+// ------------------------------------------------------------------ cámara, botones, selección
+function resize() { const w = view.clientWidth, h = view.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+new ResizeObserver(resize).observe(view); resize();
+function setView(k) {
+  controls.target.set(0, 3, 0);
+  if (k === "top") camera.position.set(0, 170, 0.01);
+  else if (k === "bottom") camera.position.set(0, -170, 0.01);
+  else camera.position.set(-70, 95, 120);
+  controls.update();
+}
+setView("iso");
+const tog = (id, on) => document.getElementById(id).setAttribute("aria-pressed", on ? "true" : "false");
+document.getElementById("bTop").onclick = () => setView("top");
+document.getElementById("bIso").onclick = () => setView("iso");
+document.getElementById("bBottom").onclick = () => setView("bottom");
+let modsOn = true, namesOn = false, hvOn = false;
+document.getElementById("bMods").onclick = () => { modsOn = !modsOn; moduleGroups.forEach((g) => (g.visible = modsOn)); tog("bMods", modsOn); };
+document.getElementById("bNames").onclick = () => { namesOn = !namesOn; labels.forEach((s) => (s.visible = namesOn)); tog("bNames", namesOn); };
+document.getElementById("bHV").onclick = () => { hvOn = !hvOn; hvZone.visible = hvOn; hvMeshes.forEach((m) => { if (m.userData.m0) m.userData.m0 = hvOn ? M.hv : M.copper; else m.material = hvOn ? M.hv : M.copper; }); cables.visible = true; tog("bHV", hvOn); };
+
+const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
+let selected = null, downAt = null;
+renderer.domElement.addEventListener("pointerdown", (ev) => (downAt = [ev.clientX, ev.clientY]));
+renderer.domElement.addEventListener("pointerup", (ev) => {
+  if (!downAt || Math.hypot(ev.clientX - downAt[0], ev.clientY - downAt[1]) > 5) return;
+  const r = renderer.domElement.getBoundingClientRect();
+  mouse.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(mouse, camera);
+  const hit = ray.intersectObjects(pickables.filter((m) => { let o = m; while (o) { if (!o.visible) return false; o = o.parent; } return true; }))[0];
+  if (!hit) return;
+  if (hit.object.userData.net) return selectNet(hit.object.userData.net);
+  if (hit.object.userData.pad) { const p = hit.object.userData.pad; return p.n ? selectNet(p.n, p) : select(p.e); }
+  let o = hit.object; while (o && !o.userData.ref) o = o.parent;
+  if (o) select(o.userData.ref);
+});
+function select(ref) {
+  if (selected) groups[selected]?.traverse((m) => { if (m.isMesh && m.userData.em0 !== undefined) { m.material.emissive.setHex(m.userData.em0); } });
+  selected = ref;
+  const e = D.els.find((q) => q.n === ref), [t, body, tag, pins] = descOf(ref);
+  document.getElementById("iName").textContent = `${ref} · ${t}`;
+  document.getElementById("iVal").textContent = e ? `${e.v} · ${e.p}` : "";
+  clearMarks();
+  let html = `<p>${body}</p>`;
+  if (pins) html += `<div class="pins">${pins.replace(/\n/g, "<br>")}</div>`;
+  html += pinTable(ref);
+  D.pads.filter((p) => p.e === ref).forEach((p) => markPad(p, p.n ? 0x19d3ff : 0x8a8f94, p.pin));
+  if (tag === "hv") html += `<span class="tag hv">120 V</span>`;
+  if (tag === "sup") html += `<span class="tag sup">medidas supuestas · verificar</span>`;
+  document.getElementById("iBody").innerHTML = html;
+  groups[ref]?.traverse((m) => { if (m.isMesh && m.material.emissive && !Object.values(ledMats).some((l) => l.m === m.material)) {
+    m.material = m.material.clone(); m.userData.em0 = m.material.emissive.getHex(); m.material.emissive.setHex(0x553300); } });
+}
+/*PINES_CORTOS*/
+(function loop() { controls.update(); renderer.setClearColor(new THREE.Color(css("--view") || "#dfe4df")); renderer.render(scene, camera); requestAnimationFrame(loop); })();
+
+// ------------------------------------------------------------------ simulador
+const $ = (id) => document.getElementById(id);
+const SENS = { 30: 0.066, 20: 0.100, 5: 0.185 }, ICAL = { 30: 0.0183, 20: 0.0121, 5: 0.00653 };
+const CAPS = [2e-6, 4e-6, 8e-6], F = 60, Wt = 2 * Math.PI * F, ADC = 4095, VREF = 3.3;
+const ZMPT_PK = 0.9;          // la salida del ZMPT101B ajustada para ~0.9 V pico con 120 V
+const NOISE_V = 5, NOISE_I = 12; // ruido del ADC en cuentas (tu prueba: 10-15 cuentas en el ACS712)
+let fuseBlown = false;
+const gauss = () => { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
+function state() {
+  return { V: +$("vrms").value, Im: +$("imot").value, pf: +$("pfm").value, acs: $("acs").value, k: [$("k1").checked, $("k2").checked, $("k3").checked],
+    auto: $("auto").checked, den: $("denoise").checked };
+}
+function physics(V, Im, pf, k) {
+  const P = V * Im * pf, Qm = V * Im * Math.sqrt(1 - pf * pf);
+  const Qc = k.reduce((s, on, i) => s + (on ? V * V * Wt * CAPS[i] : 0), 0);
+  const Q = Qm - Qc, S = Math.hypot(P, Q), I = S / V;
+  return { P, Q, S, I, pf: S ? P / S : 1, phi: Math.atan2(Q, P) };
+}
+function bestRelays(V, Im, pf) { // lo que haria el programa: menos capacitores que lleguen a 0.95 sin pasarse a capacitivo
+  let best = null;
+  for (let m = 0; m < 8; m++) { const k = [!!(m & 1), !!(m & 2), !!(m & 4)], r = physics(V, Im, pf, k);
+    const score = r.Q < -0.02 * r.P ? 10 + Math.abs(r.Q) : r.pf >= 0.95 ? m / 100 : 5 - r.pf;
+    if (!best || score < best.score) best = { k, score }; }
+  return best.k;
+}
+function measure(V, ph, acs, den, N = 1600) {
+  // N muestras en 8 ciclos; cuentas del ADC como las leeria el ESP32
+  const Vp = V * Math.SQRT2, Ip = ph.I * Math.SQRT2, kV = ZMPT_PK / (120 * Math.SQRT2);
+  let sv = 0, si = 0; const cv = [], ci = [];
+  for (let n = 0; n < N; n++) {
+    const t = n / (N / 8) / F, v = Vp * Math.sin(Wt * t), i = Ip * Math.sin(Wt * t - ph.phi);
+    const g34 = 1.65 + v * kV, g35 = (2.5 + SENS[acs] * i) * (2 / 3);
+    const a = Math.max(0, Math.min(ADC, Math.round((g34 / VREF) * ADC + gauss() * NOISE_V)));
+    const b = Math.max(0, Math.min(ADC, Math.round((g35 / VREF) * ADC + gauss() * NOISE_I)));
+    cv.push(a); ci.push(b); sv += a; si += b;
+  }
+  const mv = sv / N, mi = si / N; let vv = 0, ii = 0, vi = 0;
+  for (let n = 0; n < N; n++) { const a = cv[n] - mv, b = ci[n] - mi; vv += a * a; ii += b * b; vi += a * b; }
+  const VCAL = (120 * Math.SQRT2 / ZMPT_PK) * (VREF / ADC); // la calibracion ideal (en la practica sale del multimetro)
+  let Irc2 = ii / N; if (den) Irc2 = Math.max(0, Irc2 - NOISE_I * NOISE_I);
+  const Vm = Math.sqrt(vv / N) * VCAL, Imeas = Math.sqrt(Irc2) * ICAL[acs], Pm = (vi / N) * VCAL * ICAL[acs];
+  const pfm = Vm * Imeas > 1e-9 ? Math.min(1, Math.abs(Pm) / (Vm * Imeas)) : 0;
+  return { Vm, Im: Imeas, Pm, pfm, cv: cv.slice(0, 400), ci: ci.slice(0, 400), mv, mi, Irms_c: Math.sqrt(ii / N) };
+}
+const fmt = (x, d) => x.toFixed(d);
+let last = null;
+function update() {
+  const s = state();
+  $("oVrms").textContent = `${fmt(s.V, 1)} V`; $("oImot").textContent = `${fmt(s.Im, 2)} A`; $("oPfm").textContent = fmt(s.pf, 2);
+  if (s.auto) { const k = bestRelays(s.V, s.Im, s.pf); ["k1", "k2", "k3"].forEach((id, i) => ($(id).checked = k[i])); s.k = k; }
+  ["k1", "k2", "k3"].forEach((id) => ($(id).disabled = s.auto));
+  let ph = physics(s.V, s.Im, s.pf, s.k);
+  if (ph.I > 1.35) fuseBlown = true;
+  $("resetF").hidden = !fuseBlown;
+  if (fuseBlown) ph = { P: 0, Q: 0, S: 0, I: 0, pf: 0, phi: 0 };
+  const V = fuseBlown ? 0 : s.V, m = measure(Math.max(V, 0.001), ph, s.acs, s.den);
+  last = m;
+  // tabla
+  const err = (a, b) => (b > 1e-6 ? ((a - b) / b) * 100 : 0);
+  const cls = (e, lim) => (Math.abs(e) <= lim ? "good" : Math.abs(e) <= 3 * lim ? "meh" : "bad");
+  const rows = fuseBlown ? [["Voltaje", "0 V", "—", ""], ["Corriente", "0 A", "—", ""]] : [
+    ["Voltaje", `${fmt(s.V, 1)} V`, `${fmt(m.Vm, 1)} V`, err(m.Vm, s.V)],
+    ["Corriente total", `${fmt(ph.I, 3)} A`, `${fmt(m.Im, 3)} A`, err(m.Im, ph.I)],
+    ["Potencia activa", `${fmt(ph.P, 1)} W`, `${fmt(m.Pm, 1)} W`, err(m.Pm, ph.P)],
+    ["Factor de potencia", fmt(ph.pf, 3) + (ph.Q < -0.5 ? " cap." : ""), fmt(m.pfm, 3), err(m.pfm, ph.pf)]];
+  $("tbl").innerHTML = rows.map(([a, b, c, e]) => `<tr><td>${a}</td><td class="m">${b}</td><td class="m">${c}</td><td class="m ${typeof e === "number" ? cls(e, 2) : ""}">${typeof e === "number" ? (e >= 0 ? "+" : "") + fmt(e, 1) + " %" : e}</td></tr>`).join("");
+  const sigC = (SENS[s.acs] * (2 / 3) / VREF) * ADC * ph.I;
+  $("adcNote").textContent = fuseBlown ? "" : `Señal de corriente en GPIO35: ${fmt(sigC, 0)} cuentas rms contra ~${NOISE_I} de ruido (relación ${fmt(sigC / NOISE_I, 1)} a 1). Centros: GPIO34 ≈ ${fmt(m.mv, 0)}, GPIO35 ≈ ${fmt(m.mi, 0)}.`;
+  // estado
+  const st = $("status");
+  if (fuseBlown) { st.className = "status bad"; st.textContent = "F1 se fundió: pasaron más de 1.35 A. Todo quedó sin corriente."; }
+  else if (ph.I > 1.0) { st.className = "status meh"; st.textContent = `F1 sobrecargado: ${fmt(ph.I, 2)} A por un fusible de 1 A. Si sigue así se funde.`; }
+  else if (m.pfm >= 0.95) { st.className = "status good"; st.textContent = `FP medido ${fmt(m.pfm, 2)}: corregido. F1 al ${fmt(ph.I * 100, 0)} % de su capacidad.`; }
+  else { st.className = "status meh"; st.textContent = `FP medido ${fmt(m.pfm, 2)}: falta corrección. F1 al ${fmt(ph.I * 100, 0)} % de su capacidad.`; }
+  // LCD y LEDs
+  const pad = (x, n) => x.padEnd(n).slice(0, n);
+  $("lcd").textContent = fuseBlown ? pad("SIN RED", 16) + "\n" + pad("Revisar F1", 16)
+    : pad(`V:${fmt(m.Vm, 1)} I:${fmt(m.Im, 2)}A`, 16) + "\n" + pad(`FP:${fmt(m.pfm, 2)} P:${fmt(m.Pm, 0)}W`, 16);
+  const on = [!fuseBlown && s.k[0], !fuseBlown && s.k[1], !fuseBlown && s.k[2], !fuseBlown && m.pfm >= 0.95];
+  $("leds").innerHTML = ["D1 bobina 1", "D2 bobina 2", "D3 bobina 3", "D4 FP ≥ 0.95"].map((t, i) =>
+    `<div class="led ${on[i] ? "on" : ""} ${i === 3 ? "g" : "a"}"><i></i>${t}</div>`).join("");
+  ["D1", "D2", "D3", "D4"].forEach((d, i) => { const l = ledMats[d]; if (l) { l.m.emissive.setHex(on[i] ? l.col : 0x000000); l.m.emissiveIntensity = on[i] ? 1.2 : 0; } });
+  if (fuseGlass) { fuseGlass.material.color.setHex(fuseBlown ? 0x3a3a3a : 0xdfefff); fuseGlass.material.opacity = fuseBlown ? 0.8 : 0.35; fuseWire.visible = !fuseBlown; }
+  drawScope();
+}
+function drawScope() {
+  const cv = $("scope"), dpr = Math.min(devicePixelRatio, 2), w = cv.clientWidth, h = cv.clientHeight;
+  cv.width = w * dpr; cv.height = h * dpr; const c = cv.getContext("2d"); c.scale(dpr, dpr);
+  c.fillStyle = css("--scope"); c.fillRect(0, 0, w, h);
+  const L = 36, R = 8, Tp = 8, B = 20, X = (n) => L + (n / 399) * (w - L - R), Y = (v) => Tp + (1 - v / 4095) * (h - Tp - B);
+  c.strokeStyle = css("--scope-grid"); c.lineWidth = 1; c.fillStyle = "#8fa69b"; c.font = "10px IBM Plex Mono, monospace";
+  for (const v of [0, 1024, 2048, 3072, 4095]) { c.beginPath(); c.moveTo(L, Y(v)); c.lineTo(w - R, Y(v)); c.stroke(); c.fillText(String(v), 2, Y(v) + 3); }
+  for (let k = 0; k <= 4; k++) { const x = L + (k / 4) * (w - L - R); c.beginPath(); c.moveTo(x, Tp); c.lineTo(x, h - B); c.stroke(); c.fillText(`${fmt(k * 8.33, 1)} ms`, Math.min(x - 14, w - 50), h - 6); }
+  if (!last) return;
+  for (const [arr, col] of [[last.cv, "#e0884f"], [last.ci, "#6aa6e8"]]) {
+    c.strokeStyle = col; c.lineWidth = 1.4; c.beginPath(); arr.forEach((v, n) => (n ? c.lineTo(X(n), Y(v)) : c.moveTo(X(n), Y(v)))); c.stroke(); }
+}
+["vrms", "imot", "pfm", "acs", "k1", "k2", "k3", "auto", "denoise"].forEach((id) => $(id).addEventListener("input", update));
+$("resetF").onclick = () => { fuseBlown = false; $("imot").value = Math.min(+$("imot").value, 0.9); update(); };
+new ResizeObserver(drawScope).observe($("scope"));
+update();
+if (!matchMedia("(prefers-reduced-motion: reduce)").matches) setInterval(() => { if (!document.hidden) update(); }, 400);
+selectNet("I_SENSE");
+</script>

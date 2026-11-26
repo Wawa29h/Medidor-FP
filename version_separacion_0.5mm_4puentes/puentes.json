@@ -1,0 +1,22 @@
+[
+ {
+  "name": "JP1",
+  "net": "5V",
+  "len": 15.24
+ },
+ {
+  "name": "JP2",
+  "net": "5V",
+  "len": 12.7
+ },
+ {
+  "name": "JP3",
+  "net": "LED4",
+  "len": 5.08
+ },
+ {
+  "name": "JP4",
+  "net": "I_SENSE",
+  "len": 10.16
+ }
+]

@@ -1,0 +1,97 @@
+[
+ {
+  "name": "JP1",
+  "net": "V_SENSE",
+  "len": 12.7
+ },
+ {
+  "name": "JP2",
+  "net": "LED1",
+  "len": 10.16
+ },
+ {
+  "name": "JP3",
+  "net": "LED1",
+  "len": 12.7
+ },
+ {
+  "name": "JP4",
+  "net": "LED1",
+  "len": 15.24
+ },
+ {
+  "name": "JP5",
+  "net": "LED4",
+  "len": 10.16
+ },
+ {
+  "name": "JP6",
+  "net": "LED4",
+  "len": 15.24
+ },
+ {
+  "name": "JP7",
+  "net": "LED2",
+  "len": 12.7
+ },
+ {
+  "name": "JP8",
+  "net": "LED2",
+  "len": 15.24
+ },
+ {
+  "name": "JP9",
+  "net": "SCL",
+  "len": 15.24
+ },
+ {
+  "name": "JP10",
+  "net": "SCL",
+  "len": 5.08
+ },
+ {
+  "name": "JP11",
+  "net": "SCL",
+  "len": 10.16
+ },
+ {
+  "name": "JP12",
+  "net": "SDA",
+  "len": 12.7
+ },
+ {
+  "name": "JP13",
+  "net": "GND",
+  "len": 5.08
+ },
+ {
+  "name": "JP14",
+  "net": "GND",
+  "len": 7.62
+ },
+ {
+  "name": "JP15",
+  "net": "GND",
+  "len": 7.62
+ },
+ {
+  "name": "JP16",
+  "net": "GND",
+  "len": 10.16
+ },
+ {
+  "name": "JP17",
+  "net": "LED3",
+  "len": 15.24
+ },
+ {
+  "name": "JP18",
+  "net": "LED3",
+  "len": 15.24
+ },
+ {
+  "name": "JP19",
+  "net": "3V3",
+  "len": 10.16
+ }
+]

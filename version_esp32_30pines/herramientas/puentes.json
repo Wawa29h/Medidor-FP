@@ -1,0 +1,42 @@
+[
+ {
+  "name": "JP1",
+  "net": "I_SENSE",
+  "len": 12.7
+ },
+ {
+  "name": "JP2",
+  "net": "I_SENSE",
+  "len": 5.08
+ },
+ {
+  "name": "JP3",
+  "net": "SDA",
+  "len": 7.62
+ },
+ {
+  "name": "JP4",
+  "net": "LED4",
+  "len": 10.16
+ },
+ {
+  "name": "JP5",
+  "net": "GND",
+  "len": 7.62
+ },
+ {
+  "name": "JP6",
+  "net": "GND",
+  "len": 5.08
+ },
+ {
+  "name": "JP7",
+  "net": "5V",
+  "len": 7.62
+ },
+ {
+  "name": "JP8",
+  "net": "5V",
+  "len": 15.24
+ }
+]

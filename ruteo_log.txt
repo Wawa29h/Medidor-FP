@@ -1,0 +1,34 @@
+  vuelta 25 de 600 maximo, quedan 4 redes en cola
+  vuelta 50 de 600 maximo, quedan 3 redes en cola
+orden "primero elegidas": 73 vueltas, 5 puentes
+ruteo: TODO RUTEADO con 5 puentes de alambre
+120 V: minimo 6.35 mm hasta la baja tension (pide 6), 2.77 mm entre fase y neutro (pide 2.5)
+Todas las redes ruteadas
+Verificacion OK: todo unido, separacion >= 0.4 mm, nada en el borde
+OK -> MedidorFP.sch: 30 piezas, 24 redes, sin errores de conexion
+  L_IN     J3.1, F1.1
+  FASE     F1.2, J4.1, J5.2
+  NEUTRO   J3.2, J4.2, J5.1
+  5V       U1.5V, U3.VCC, J1.VCC, J2.VCC, C2.1, C3.+, JP1.1, JP1.2, JP2.1, JP2.2, JP3.1, JP3.2, JP4.1, JP4.2
+  3V3      U1.3V3, U2.VCC, C1.1
+  GND      U1.GND, U2.GND, U3.GND, J1.GND, J2.GND, R2.2, C1.2, C2.2, C3.-, C4.2, C5.2, D1.K, D2.K, D3.K, D4.K, SW1.2
+  V_SENSE  U2.OUT, U1.GPIO34, C4.1
+  I_RAW    U3.OUT, R1.1
+  I_SENSE  R1.2, R2.1, U1.GPIO35, C5.1, JP5.1, JP5.2
+  SDA      U1.GPIO21, J1.SDA
+  SCL      U1.GPIO22, J1.SCL
+  LED1     U1.GPIO25, R3.1
+  LED1_A   R3.2, D1.A
+  LED2     U1.GPIO26, R4.1
+  LED2_A   R4.2, D2.A
+  LED3     U1.GPIO27, R5.1
+  LED3_A   R5.2, D3.A
+  LED4     U1.GPIO14, R6.1
+  LED4_A   R6.2, D4.A
+  BTN      U1.GPIO13, SW1.1
+  RELE1    U1.GPIO16, J2.IN1
+  RELE2    U1.GPIO17, J2.IN2
+  RELE3    U1.GPIO18, J2.IN3
+  RELE4    U1.GPIO19, J2.IN4
+OK -> MedidorFP.brd (100 x 100 mm, una cara, pistas de 0.8 mm)
+OK: nombre y valor dentro del dibujo en 30 piezas de la placa (valor pegado afuera por falta de espacio en: J3, J4, J5, U1*, J1*, J2*, C3, D2, D3, D4; * = nombre tambien afuera)

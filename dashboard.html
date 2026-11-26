@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Medidor FP en vivo</title>
+<style>
+/* Tablero de instrumento: arriba el FP grande con los foquitos, al lado las magnitudes; abajo la grafica y la toma de datos. */
+:root { --bg: #eef1ee; --panel: #fff; --ink: #18201c; --muted: #5f6b66; --line: #d6ddd8; --ok: #1f8a4c; --warn: #c27a12; --bad: #c8342c;
+  --v: #b8642f; --i: #2563a8; --grid: #e4e9e5; --led-off: #3a3f3c; --mono: ui-monospace, "Cascadia Mono", Consolas, monospace; }
+@media (prefers-color-scheme: dark) { :root { --bg: #121715; --panel: #1b221f; --ink: #e6ece8; --muted: #9aa7a1; --line: #2c3632; --grid: #26302c;
+  --ok: #49c27f; --warn: #e3a64a; --bad: #f06a5f; --v: #e0884f; --i: #6aa6e8; color-scheme: dark; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, "Segoe UI", sans-serif; padding: 18px max(16px, env(safe-area-inset-left)); }
+.wrap { max-width: 1180px; margin: 0 auto; display: grid; gap: 16px; }
+header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; }
+h1 { margin: 0; font-size: 1.5rem; }
+.estado { font: 0.85rem var(--mono); padding: 4px 10px; border-radius: 99px; background: var(--panel); border: 1px solid var(--line); }
+.estado.ok { color: var(--ok); } .estado.bad { color: var(--bad); }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; min-width: 0; }
+.top { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 16px; }
+@media (max-width: 860px) { .top { grid-template-columns: 1fr; } }
+.lbl { font: 600 0.72rem var(--mono); text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+.gauge { display: block; width: 100%; max-width: 300px; margin: 4px auto 0; }
+.fpnum { text-align: center; font: 700 3.2rem/1 var(--mono); margin-top: -8px; font-variant-numeric: tabular-nums; }
+.fpsub { text-align: center; color: var(--muted); font-size: 0.9rem; }
+.leds { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 16px; }
+.led { text-align: center; font-size: 0.75rem; color: var(--muted); }
+.led i { display: block; width: 34px; height: 34px; margin: 0 auto 6px; border-radius: 50%; background: var(--led-off); border: 2px solid #0005; transition: background .2s, box-shadow .2s; }
+.led.on i { background: #ffb020; box-shadow: 0 0 18px #ffb020, inset 0 0 6px #fff8; }
+.led b { display: block; color: var(--ink); font-size: 0.8rem; }
+.ledtxt { margin-top: 10px; text-align: center; font-size: 0.85rem; }
+.grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 560px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.m .val { font: 600 1.9rem/1.1 var(--mono); font-variant-numeric: tabular-nums; margin-top: 4px; }
+.m .val small { font-size: 0.9rem; color: var(--muted); margin-left: 4px; }
+.m .rng { font: 0.78rem var(--mono); color: var(--muted); }
+canvas.chart { width: 100%; height: 220px; display: block; }
+.leg { display: flex; gap: 16px; font: 0.8rem var(--mono); color: var(--muted); margin-top: 4px; flex-wrap: wrap; }
+.leg span::before { content: ""; display: inline-block; width: 14px; height: 3px; margin-right: 6px; vertical-align: middle; background: var(--c); }
+.toma { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+button { font: 600 0.95rem system-ui, sans-serif; border: 0; border-radius: 6px; padding: 10px 18px; cursor: pointer; background: var(--ok); color: #fff; }
+button.rec { background: var(--bad); }
+button:focus-visible { outline: 2px solid var(--i); outline-offset: 2px; }
+.rec-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--bad); display: inline-block; animation: lat 1s infinite; margin-right: 6px; }
+@keyframes lat { 50% { opacity: .2; } }
+@media (prefers-reduced-motion: reduce) { .rec-dot { animation: none; } .led i { transition: none; } }
+table { width: 100%; border-collapse: collapse; font: 0.85rem var(--mono); font-variant-numeric: tabular-nums; }
+th, td { padding: 5px 8px; text-align: right; border-bottom: 1px solid var(--line); }
+th:first-child, td:first-child { text-align: left; }
+th { color: var(--muted); font-weight: 600; font-size: 0.72rem; text-transform: uppercase; }
+.scroll { overflow-x: auto; }
+.nota { color: var(--muted); font-size: 0.8rem; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div><div class="lbl">Medidor de factor de potencia · ESP32 por COM3</div><h1>Medidor FP en vivo</h1></div>
+    <span class="estado" id="estado">esperando datos…</span>
+  </header>
+
+  <section class="top">
+    <div class="card">
+      <div class="lbl">Factor de potencia</div>
+      <svg class="gauge" viewBox="0 0 200 112" aria-hidden="true">
+        <path d="M14 100 A86 86 0 0 1 186 100" fill="none" stroke="var(--grid)" stroke-width="16" stroke-linecap="round"/>
+        <path id="arco" d="M14 100 A86 86 0 0 1 186 100" fill="none" stroke="var(--ok)" stroke-width="16" stroke-linecap="round" pathLength="100" stroke-dasharray="0 100"/>
+        <line id="meta" x1="0" y1="0" x2="0" y2="0" stroke="var(--ink)" stroke-width="2"/>
+        <text x="14" y="111" font-size="9" fill="var(--muted)" text-anchor="middle">0</text>
+        <text x="186" y="111" font-size="9" fill="var(--muted)" text-anchor="middle">1</text>
+      </svg>
+      <div class="fpnum" id="fp">—</div>
+      <div class="fpsub" id="fpsub">φ —</div>
+      <div class="leds" id="leds"></div>
+      <div class="ledtxt" id="ledtxt">Los foquitos son los LEDs D1–D4 de la placa (GPIO25, 26, 27, 14).</div>
+    </div>
+    <div class="card">
+      <div class="lbl">Ahora</div>
+      <div class="grid" id="medidas" style="margin-top:10px"></div>
+      <p class="nota" id="rangos" style="margin:12px 0 0"></p>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="lbl">Últimos 2 minutos</div>
+    <canvas class="chart" id="chart"></canvas>
+    <div class="leg"><span style="--c: var(--ok)">FP (0 a 1, eje izquierdo)</span><span style="--c: var(--i)">corriente A (eje derecho)</span><span style="--c: var(--ink)">línea punteada = meta 0.95</span></div>
+  </section>
+
+  <section class="card">
+    <div class="lbl">Toma de datos</div>
+    <div class="toma" style="margin-top:10px">
+      <button id="btnToma">Iniciar toma</button>
+      <span id="tomaInfo" class="nota">Guarda las lecturas desde que aprietas hasta que detienes, en un archivo CSV dentro de la carpeta datos.</span>
+    </div>
+    <div class="scroll" id="resumen" style="margin-top:12px"></div>
+  </section>
+
+  <section class="card">
+    <div class="lbl">Últimas lecturas</div>
+    <div class="scroll"><table id="tabla"></table></div>
+  </section>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const FP_META = 0.95, PASO_UF = 5.0, F = 60;
+let ultimo = 0, hist = [], grabando = false;
+
+// foquitos (iguales a mostrarPasos() del programa)
+$("leds").innerHTML = [1, 2, 3, 4].map((k) => `<div class="led" id="led${k}"><i></i><b>D${k}</b>paso ${k}</div>`).join("");
+// marca de la meta 0.95 en el medidor
+{ const a = Math.PI * (1 - FP_META), cx = 100, cy = 100, r1 = 74, r2 = 98;
+  const m = $("meta"); m.setAttribute("x1", cx + r1 * Math.cos(a)); m.setAttribute("y1", cy - r1 * Math.sin(a)); m.setAttribute("x2", cx + r2 * Math.cos(a)); m.setAttribute("y2", cy - r2 * Math.sin(a)); }
+
+const MED = [["V", "Voltaje", "V", 1], ["I", "Corriente", "A", 3], ["P", "Potencia activa", "W", 1], ["S", "Aparente", "VA", 1], ["Q", "Reactiva", "VAR", 1], ["C", "Capacitor para 0.95", "µF", 1]];
+$("medidas").innerHTML = MED.map(([k, n]) => `<div class="m"><div class="lbl">${n}</div><div class="val" id="m${k}">—</div><div class="rng" id="r${k}"></div></div>`).join("");
+
+// si el programa no manda C_nec/pasos, se calculan igual que en el ESP32
+function completar(f) {
+  if (f.C_nec === undefined) {
+    const qc = f.Q - f.P * Math.tan(Math.acos(FP_META));
+    f.C_nec = qc > 0 && f.V > 10 ? qc / (2 * Math.PI * F * f.V * f.V) * 1e6 : 0;
+  }
+  if (f.pasos === undefined) f.pasos = Math.max(0, Math.min(4, Math.ceil(f.C_nec / PASO_UF - 0.2)));
+  return f;
+}
+const color = (fp) => (fp >= 0.95 ? "var(--ok)" : fp >= 0.85 ? "var(--warn)" : "var(--bad)");
+
+function pintar(f) {
+  $("fp").textContent = f.FP.toFixed(3); $("fp").style.color = color(f.FP);
+  $("fpsub").textContent = `φ ${f.phi.toFixed(1)}° · ${f.FP >= 0.95 ? "bien, ≥ 0.95" : "inductivo, falta corregir"}`;
+  $("arco").setAttribute("stroke-dasharray", `${(f.FP * 100).toFixed(1)} 1000`); $("arco").setAttribute("stroke", color(f.FP));
+  $("arco").style.opacity = f.FP > 0.01 ? 1 : 0;
+  const vals = { V: f.V, I: f.I, P: f.P, S: f.S, Q: f.Q, C: f.C_nec };
+  for (const [k, , u, d] of MED) $("m" + k).innerHTML = `${vals[k].toFixed(d)}<small>${u}</small>`;
+  for (let k = 1; k <= 4; k++) $("led" + k).classList.toggle("on", k <= f.pasos);
+  $("ledtxt").textContent = f.pasos ? `${f.pasos} paso${f.pasos > 1 ? "s" : ""} de ${PASO_UF} µF: harían falta ~${f.C_nec.toFixed(1)} µF para llegar a 0.95` : "Ningún paso: el FP ya está en 0.95 o no hay carga";
+}
+
+function dibujar() {
+  const cv = $("chart"), dpr = devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  cv.width = w * dpr; cv.height = h * dpr; const c = cv.getContext("2d"); c.scale(dpr, dpr);
+  const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+  const L = 34, R = 44, T = 8, B = 20, now = Date.now(), t0 = now - 120000;
+  const X = (t) => L + ((t - t0) / 120000) * (w - L - R), Yf = (v) => T + (1 - v) * (h - T - B);
+  const imax = Math.max(0.5, ...hist.map((f) => f.I)) * 1.1, Yi = (v) => T + (1 - v / imax) * (h - T - B);
+  c.font = "10px ui-monospace, Consolas, monospace"; c.fillStyle = css("--muted"); c.strokeStyle = css("--grid"); c.lineWidth = 1;
+  for (const v of [0, 0.25, 0.5, 0.75, 1]) { c.beginPath(); c.moveTo(L, Yf(v)); c.lineTo(w - R, Yf(v)); c.stroke(); c.fillText(v.toFixed(2), 2, Yf(v) + 3); c.fillText((v * imax).toFixed(2), w - R + 4, Yf(v) + 3); }
+  for (let s = 0; s <= 120; s += 30) { const x = X(now - s * 1000); c.fillText(s ? `-${s}s` : "ahora", Math.min(x - 10, w - R - 26), h - 5); }
+  c.setLineDash([4, 4]); c.strokeStyle = css("--ink"); c.beginPath(); c.moveTo(L, Yf(0.95)); c.lineTo(w - R, Yf(0.95)); c.stroke(); c.setLineDash([]);
+  const pts = hist.filter((f) => f.ms >= t0);
+  for (const [key, col, Y] of [["FP", css("--ok"), Yf], ["I", css("--i"), Yi]]) {
+    c.strokeStyle = col; c.lineWidth = 2; c.beginPath(); pts.forEach((f, i) => (i ? c.lineTo(X(f.ms), Y(f[key])) : c.moveTo(X(f.ms), Y(f[key])))); c.stroke();
+  }
+}
+
+function tabla() {
+  const filas = hist.slice(-10).reverse();
+  $("tabla").innerHTML = "<tr><th>Hora</th><th>V</th><th>I</th><th>P</th><th>Q</th><th>FP</th><th>φ</th><th>C µF</th><th>LEDs</th></tr>" +
+    filas.map((f) => `<tr><td>${new Date(f.ms).toLocaleTimeString()}</td><td>${f.V.toFixed(1)}</td><td>${f.I.toFixed(3)}</td><td>${f.P.toFixed(1)}</td><td>${f.Q.toFixed(1)}</td><td style="color:${color(f.FP)}">${f.FP.toFixed(3)}</td><td>${f.phi.toFixed(1)}</td><td>${f.C_nec.toFixed(1)}</td><td>${f.pasos}</td></tr>`).join("");
+}
+
+function resumenHtml(r) {
+  if (!r || !r.lecturas) return "";
+  const fila = (k, n, u, d) => r[k] ? `<tr><td>${n}</td><td>${r[k].prom.toFixed(d)} ${u}</td><td>${r[k].min.toFixed(d)}</td><td>${r[k].max.toFixed(d)}</td></tr>` : "";
+  return `<table><tr><th>${r.lecturas} lecturas</th><th>Promedio</th><th>Mín</th><th>Máx</th></tr>` + fila("V", "Voltaje", "V", 1) + fila("I", "Corriente", "A", 3) +
+    fila("P", "Potencia", "W", 1) + fila("S", "Aparente", "VA", 1) + fila("Q", "Reactiva", "VAR", 1) + fila("FP", "FP", "", 3) + fila("phi", "φ", "°", 1) + fila("C_nec", "Capacitor", "µF", 1) + "</table>" +
+    (r.archivo ? `<p class="nota">Guardado en ${r.archivo}</p>` : "");
+}
+
+async function ciclo() {
+  try {
+    const d = await (await fetch(`/api/datos?desde=${ultimo}`, { cache: "no-store" })).json();
+    for (const f of d.filas) { f.ms = Date.parse(f.t); hist.push(completar(f)); ultimo = f.n; }
+    hist = hist.filter((f) => f.ms > Date.now() - 125000);
+    const edad = d.ultimaHora ? (Date.now() - Date.parse(d.ultimaHora)) / 1000 : Infinity;
+    const est = $("estado");
+    if (edad < 5) { est.textContent = `en vivo · ${d.total} lecturas`; est.className = "estado ok"; }
+    else { est.textContent = d.ultimaHora ? `sin datos hace ${Math.round(edad)} s${d.estado ? " · " + d.estado : ""}` : "sin datos todavía"; est.className = "estado bad"; }
+    if (hist.length) { pintar(hist[hist.length - 1]); tabla(); }
+    const rng = hist.filter((f) => f.ms > Date.now() - 30000);
+    $("rangos").textContent = rng.length ? `Últimos 30 s: FP ${Math.min(...rng.map((f) => f.FP)).toFixed(3)}–${Math.max(...rng.map((f) => f.FP)).toFixed(3)}, V ${Math.min(...rng.map((f) => f.V)).toFixed(1)}–${Math.max(...rng.map((f) => f.V)).toFixed(1)}, I ${Math.min(...rng.map((f) => f.I)).toFixed(3)}–${Math.max(...rng.map((f) => f.I)).toFixed(3)}` : "";
+    grabando = !!d.toma;
+    $("btnToma").textContent = grabando ? "Detener toma" : "Iniciar toma"; $("btnToma").classList.toggle("rec", grabando);
+    if (grabando) $("tomaInfo").innerHTML = `<span class="rec-dot"></span>Grabando · ${d.toma.lecturas} lecturas · ${Math.round((Date.now() - Date.parse(d.toma.t0)) / 1000)} s`;
+    dibujar();
+  } catch (e) { $("estado").textContent = "no responde el servidor (herramientas/servir.js)"; $("estado").className = "estado bad"; }
+}
+$("btnToma").onclick = async () => {
+  const r = await (await fetch(`/api/toma?accion=${grabando ? "detener" : "iniciar"}`, { method: "POST" })).json();
+  if (r.archivo) { $("resumen").innerHTML = resumenHtml(r); $("tomaInfo").textContent = "Toma guardada. Puedes iniciar otra."; }
+  ciclo();
+};
+addEventListener("resize", dibujar);
+ciclo(); setInterval(ciclo, 700);
+</script>
+</body>
+</html>
