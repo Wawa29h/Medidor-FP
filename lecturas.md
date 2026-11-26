@@ -66,6 +66,15 @@ La corriente cuadra mejor con la prueba cruda si el divisor R1/R2 baja menos de 
 
 Además del renglón completo, el programa imprime "phi=40.3" suelto miles de veces (2976 líneas en 20 s): hay un print de más en el código.
 
+### FP de referencia (26 nov 2026)
+El wattímetro y un sistema de medición profesional dan **FP 0.95 – 1.00** con el mismo motor, estable.
+La placa da 0.72 – 0.77, o sea que **la placa mide el FP mal**: le sobra un desfase de ~25–30° entre voltaje y corriente.
+Lo más probable es el desfase propio del módulo ZMPT101B (transformador + filtro del amplificador), que no se corrigió.
+Consecuencias:
+- La P de la placa sale baja (P = S·cos φ): con la referencia, P ≈ 114.4 × 0.368 × 0.97 ≈ 41 W, no 32 W.
+- **El motor no necesita capacitor.** Lo de 2 µF / 5 µF de arriba está mal: agregarlo lo pasaría a capacitivo.
+- Falta: calibrar la fase en el código (retrasar o adelantar la señal de voltaje unas decenas de muestras hasta que, con el motor, la placa marque lo mismo que el wattímetro).
+
 ### Prueba cruda (foto del Monitor Serie, mismo día)
 - ZMPT101B: centro ≈ 1890, pico a pico ≈ 695–739. OK.
 - ACS712: centro ≈ 2817 (esperado ~1900–2000), pico a pico ≈ 129–136. **Centro alto: revisar R1 (10k) y que R2 haga contacto con GND.** R2 leída rojo-negro-naranja-rojo = 20k.
