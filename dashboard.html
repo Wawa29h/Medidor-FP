@@ -51,9 +51,27 @@ th:first-child, td:first-child { text-align: left; }
 th { color: var(--muted); font-weight: 600; font-size: 0.72rem; text-transform: uppercase; }
 .scroll { overflow-x: auto; }
 .nota { color: var(--muted); font-size: 0.8rem; }
+.layout { max-width: 1560px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; align-items: start; }
+.layout > .wrap { max-width: none; margin: 0; }
+@media (max-width: 1100px) { .layout { grid-template-columns: 1fr; } }
+.panel { position: sticky; top: 12px; display: grid; gap: 14px; max-height: calc(100vh - 24px); overflow-y: auto; }
+.panel h2 { margin: 0; font-size: 1.1rem; }
+.grupo { border-top: 1px solid var(--line); padding-top: 12px; display: grid; gap: 8px; }
+.grupo h3 { margin: 0; font-size: 0.95rem; display: flex; justify-content: space-between; align-items: baseline; }
+.grupo h3 span { font: 0.78rem var(--mono); color: var(--muted); font-weight: 400; }
+.fila { display: flex; gap: 6px; align-items: center; }
+.fila label { flex: 1; font-size: 0.8rem; color: var(--muted); }
+.fila input { width: 110px; font: 0.95rem var(--mono); padding: 6px 8px; border-radius: 5px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+.fila button, .mini { padding: 6px 10px; font-size: 0.82rem; border-radius: 5px; background: var(--i); }
+.mini.sec { background: var(--muted); }
+.prev { font: 0.78rem var(--mono); color: var(--muted); min-height: 1.1em; }
+.ok-msg { color: var(--ok); } .err-msg { color: var(--bad); }
+.formula { font: 0.75rem var(--mono); color: var(--muted); background: var(--bg); border-radius: 5px; padding: 6px 8px; }
+canvas.barr { width: 100%; height: 120px; display: block; background: var(--bg); border-radius: 5px; }
 </style>
 </head>
 <body>
+<div class="layout">
 <div class="wrap">
   <header>
     <div><div class="lbl">Medidor de factor de potencia · ESP32 por COM3</div><h1>Medidor FP en vivo</h1></div>
@@ -101,6 +119,43 @@ th { color: var(--muted); font-weight: 600; font-size: 0.72rem; text-transform: 
     <div class="lbl">Últimas lecturas</div>
     <div class="scroll"><table id="tabla"></table></div>
   </section>
+</div>
+
+<aside class="card panel" aria-label="Ajustes del medidor">
+  <div>
+    <div class="lbl">Parámetros del ESP32</div>
+    <h2>Ajustes del medidor</h2>
+    <div class="prev" id="guardado">leyendo lo guardado en el ESP32…</div>
+    <div class="fila" style="margin-top:6px"><button class="mini sec" id="btnInfo">Volver a leer</button><span class="prev" id="msg"></span></div>
+  </div>
+
+  <div class="grupo">
+    <h3>Voltaje <span id="vNow">—</span></h3>
+    <div class="fila"><label for="vcal">VCAL (V por cuenta)</label><input id="vcal" type="number" step="0.0001" min="0"><button id="setV">Aplicar</button></div>
+    <div class="fila"><label for="vref">Voltaje de referencia (wattímetro)</label><input id="vref" type="number" step="0.1" min="0" placeholder="114.4"><button id="calV">Calibrar</button></div>
+    <div class="prev" id="vPrev"></div>
+    <div class="formula">V = cuentas rms × VCAL</div>
+  </div>
+
+  <div class="grupo">
+    <h3>Corriente <span id="iNow">—</span></h3>
+    <div class="fila"><label for="ical">ICAL (A por cuenta)</label><input id="ical" type="number" step="0.0001" min="0"><button id="setI">Aplicar</button></div>
+    <div class="fila"><label for="iref">Corriente de referencia (wattímetro)</label><input id="iref" type="number" step="0.001" min="0" placeholder="0.368"><button id="calI">Calibrar</button></div>
+    <div class="prev" id="iPrev"></div>
+    <div class="formula">I = cuentas rms × ICAL · ACS712: 05B 0.00653 · 20A 0.0121 · 30A 0.0183</div>
+  </div>
+
+  <div class="grupo">
+    <h3>Potencia activa y FP <span id="pNow">—</span></h3>
+    <div class="fila"><label for="fase">FASE (muestras)</label><button class="mini sec" id="fMenos" aria-label="Fase menos 1">−</button><input id="fase" type="number" step="1" min="-150" max="150" style="width:70px"><button class="mini sec" id="fMas" aria-label="Fase más 1">+</button><button id="setF">Aplicar</button></div>
+    <div class="fila"><label for="fpref">FP de referencia (wattímetro)</label><input id="fpref" type="number" step="0.01" min="0" max="1" placeholder="0.99"><button id="calF">Calibrar</button></div>
+    <div class="prev" id="fPrev"></div>
+    <canvas class="barr" id="barr" aria-label="Barrido de fase: FP según el corrimiento"></canvas>
+    <div class="formula">P = promedio(V corrido FASE muestras × I) × VCAL × ICAL · FP = P / (V × I)</div>
+  </div>
+
+  <p class="nota" style="margin:0">Los ajustes se guardan en la memoria del ESP32 y se quedan aunque lo desconectes. Para calibrar, hazlo con el motor girando y lee el wattímetro en ese momento.</p>
+</aside>
 </div>
 
 <script>
@@ -193,7 +248,98 @@ $("btnToma").onclick = async () => {
   if (r.archivo) { $("resumen").innerHTML = resumenHtml(r); $("tomaInfo").textContent = "Toma guardada. Puedes iniciar otra."; }
   ciclo();
 };
-addEventListener("resize", dibujar);
+// ------------------------------------------------------------------ panel de ajustes
+let ajustes = null, barridoT = null;
+const msg = (t, ok = true) => { $("msg").textContent = t; $("msg").className = "prev " + (ok ? "ok-msg" : "err-msg"); };
+async function cmd(c) {
+  const r = await (await fetch("/api/cmd?c=" + encodeURIComponent(c), { method: "POST" })).json();
+  if (!r.ok) msg(r.error || "no se pudo enviar", false); else msg("enviado: " + c);
+  return r.ok;
+}
+const conCarga = () => hist.filter((f) => f.I > 0.1).slice(-10);
+const prom = (k) => { const v = conCarga(); return v.length ? v.reduce((a, f) => a + f[k], 0) / v.length : null; };
+async function leerAjustes() {
+  try {
+    const d = await (await fetch("/api/ajustes", { cache: "no-store" })).json();
+    if (d.ajustes && (!ajustes || d.ajustes.t !== ajustes.t)) {
+      ajustes = d.ajustes;
+      $("guardado").textContent = `Guardado: VCAL ${ajustes.vcal.toFixed(5)} · ICAL ${ajustes.ical.toFixed(5)} · FASE ${ajustes.fase} (${new Date(ajustes.t).toLocaleTimeString()})`;
+      for (const [id, v] of [["vcal", ajustes.vcal], ["ical", ajustes.ical], ["fase", ajustes.fase]]) if (document.activeElement !== $(id)) $(id).value = v;
+    }
+    if (d.barrido) { if (!barridoT) barridoT = d.barrido.t; ultimoBarrido = d.barrido; dibujarBarrido(); }
+  } catch (e) {}
+  const v = prom("V"), i = prom("I"), p = prom("P"), fp = prom("FP");
+  $("vNow").textContent = v ? `ahora ${v.toFixed(1)} V` : "sin carga"; $("iNow").textContent = i ? `ahora ${i.toFixed(3)} A` : "sin carga";
+  $("pNow").textContent = p ? `ahora ${p.toFixed(1)} W · FP ${fp.toFixed(3)}` : "sin carga";
+}
+let ultimoBarrido = null, marca = null;
+function dibujarBarrido() {
+  const cv = $("barr"), dpr = devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight; if (!w) return;
+  cv.width = w * dpr; cv.height = h * dpr; const c = cv.getContext("2d"); c.scale(dpr, dpr);
+  const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+  const X = (k) => 8 + ((k + 70) / 140) * (w - 16), Y = (v) => 8 + (1 - (v + 1) / 2) * (h - 22);
+  c.strokeStyle = css("--grid"); c.beginPath(); c.moveTo(8, Y(0)); c.lineTo(w - 8, Y(0)); c.stroke();
+  c.fillStyle = css("--muted"); c.font = "10px ui-monospace, Consolas, monospace";
+  for (const k of [-60, -30, 0, 30, 60]) c.fillText(String(k), X(k) - 8, h - 3);
+  if (!ultimoBarrido) { c.fillText("sin barrido todavía", 12, 20); return; }
+  const pts = ultimoBarrido.puntos.filter(([k]) => k >= -70 && k <= 70);
+  c.strokeStyle = css("--i"); c.lineWidth = 2; c.beginPath(); pts.forEach(([k, v], j) => (j ? c.lineTo(X(k), Y(v)) : c.moveTo(X(k), Y(v)))); c.stroke();
+  const fase = ajustes ? ajustes.fase : null;
+  if (fase !== null) { c.strokeStyle = css("--ok"); c.setLineDash([3, 3]); c.beginPath(); c.moveTo(X(fase), 6); c.lineTo(X(fase), h - 14); c.stroke(); c.setLineDash([]); c.fillStyle = css("--ok"); c.fillText(`FASE ${fase}`, Math.min(X(fase) + 3, w - 60), 16); }
+  if (marca !== null) { c.fillStyle = css("--warn"); c.beginPath(); c.arc(X(marca.pico), Y(marca.fpPico), 3.5, 0, 7); c.fill(); }
+}
+// pico del barrido con interpolacion parabolica, dentro de un periodo alrededor de 0
+function analizarBarrido(b) {
+  const pts = b.puntos.filter(([k]) => k >= -70 && k <= 70).sort((p, q) => p[0] - q[0]);
+  let j = 0; pts.forEach((p, i) => { if (p[1] > pts[j][1]) j = i; });
+  let pico = pts[j][0], fpPico = pts[j][1];
+  if (j > 0 && j < pts.length - 1) { const [a, b2, c2] = [pts[j - 1][1], pts[j][1], pts[j + 1][1]], paso = pts[j + 1][0] - pts[j][0], d = a - 2 * b2 + c2;
+    if (d < 0) { const off = 0.5 * (a - c2) / d; pico += off * paso; fpPico = b2 - 0.25 * (a - c2) * off; } }
+  const muestrasPorGrado = (1e6 / 60 / b.dt_us) / 360;
+  return { pico, fpPico, muestrasPorGrado };
+}
+$("btnInfo").onclick = () => cmd("info");
+$("setV").onclick = () => { const v = +$("vcal").value; if (v > 0) cmd("vcal " + v.toFixed(5)); };
+$("setI").onclick = () => { const v = +$("ical").value; if (v > 0) cmd("ical " + v.toFixed(5)); };
+$("setF").onclick = () => cmd("fase " + Math.round(+$("fase").value));
+$("fMenos").onclick = () => { $("fase").value = Math.round(+$("fase").value) - 1; cmd("fase " + $("fase").value); };
+$("fMas").onclick = () => { $("fase").value = Math.round(+$("fase").value) + 1; cmd("fase " + $("fase").value); };
+$("calV").onclick = () => {
+  const ref = +$("vref").value, med = prom("V");
+  if (!ref || !med || !ajustes) return ($("vPrev").textContent = "Necesito el motor girando y un voltaje de referencia.");
+  const nuevo = ajustes.vcal * ref / med;
+  $("vPrev").textContent = `Mide ${med.toFixed(1)} V, referencia ${ref} V → VCAL ${ajustes.vcal.toFixed(5)} × ${(ref / med).toFixed(4)} = ${nuevo.toFixed(5)}`;
+  cmd("vcal " + nuevo.toFixed(5));
+};
+$("calI").onclick = () => {
+  const ref = +$("iref").value, med = prom("I");
+  if (!ref || !med || !ajustes) return ($("iPrev").textContent = "Necesito el motor girando y una corriente de referencia.");
+  const nuevo = ajustes.ical * ref / med;
+  $("iPrev").textContent = `Mide ${med.toFixed(3)} A, referencia ${ref} A → ICAL ${ajustes.ical.toFixed(5)} × ${(ref / med).toFixed(4)} = ${nuevo.toFixed(5)}`;
+  cmd("ical " + nuevo.toFixed(5));
+};
+$("calF").onclick = async () => {
+  const ref = +$("fpref").value;
+  if (!(ref > 0 && ref <= 1)) return ($("fPrev").textContent = "Escribe el FP del wattímetro (0 a 1).");
+  if (!prom("I")) return ($("fPrev").textContent = "Prende el motor: sin carga no se puede calibrar la fase.");
+  const antes = ultimoBarrido ? ultimoBarrido.t : null;
+  $("fPrev").textContent = "Haciendo el barrido…"; await cmd("barrido");
+  for (let k = 0; k < 30; k++) {
+    await new Promise((r) => setTimeout(r, 500));
+    const d = await (await fetch("/api/ajustes", { cache: "no-store" })).json();
+    if (d.barrido && d.barrido.t !== antes) {
+      ultimoBarrido = d.barrido;
+      const a = analizarBarrido(d.barrido), phi = Math.acos(Math.min(ref, 0.9999)) * 180 / Math.PI;
+      const fase = Math.round(a.pico + phi * a.muestrasPorGrado);   // carga inductiva: la corriente atrasa
+      marca = a;
+      $("fPrev").textContent = `Pico ${a.fpPico.toFixed(3)} en ${a.pico.toFixed(1)} muestras (1 muestra = ${(1 / a.muestrasPorGrado).toFixed(2)}°). FP ${ref} = ${phi.toFixed(1)}° inductivo → FASE ${fase}`;
+      $("fase").value = fase; await cmd("fase " + fase); dibujarBarrido(); return;
+    }
+  }
+  $("fPrev").textContent = "No llegó el barrido. ¿Está corriendo el lector (leer_serie.ps1)?";
+};
+leerAjustes(); setInterval(leerAjustes, 2000); setTimeout(() => cmd("info"), 500);
+addEventListener("resize", () => { dibujar(); dibujarBarrido(); });
 ciclo(); setInterval(ciclo, 700);
 </script>
 </body>

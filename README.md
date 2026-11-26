@@ -21,3 +21,8 @@ node herramientas/servir.js                                            # http://
 ## Notas importantes
 - ACS712 y ZMPT101B: la huella de la placa esta invertida respecto a estos modulos; se conectan con cables dupont (VCC arriba, GND abajo).
 - Cuidado con el puente JP4 (5 V) junto al GPIO4 del ESP32: no dejar estano entre ellos.
+
+## Calibracion (26/nov/2026)
+Contra wattimetro (114.4 V, 0.368 A, FP 0.99): VCAL 0.4914, ICAL 0.0183 (ACS712-30A) y FASE -12 muestras.
+El ZMPT101B desfasa su salida ~38 grados; sin la correccion de FASE el FP salia ~0.77.
+Los ajustes se cambian desde el panel derecho del dashboard o por el Monitor Serie (`fase N`, `vcal X`, `ical X`, `barrido`, `info`) y quedan guardados en el ESP32.

@@ -17,15 +17,26 @@
   Metodo: muestreo de v(t) e i(t) durante un numero entero de ciclos.
     P = promedio(v*i), S = Vrms*Irms, FP = P/S
   El offset DC se quita matematicamente.
+
+  CORRECCION DE FASE (26/nov/2026): el ZMPT101B desfasa su salida, y por eso el FP salia ~0.75
+  cuando el wattimetro marcaba 0.95-1.00. Ahora las muestras se guardan y el voltaje se corre FASE
+  muestras respecto de la corriente antes de calcular P.
+  Ajustes por el Monitor Serie (115200, terminar con Enter); se guardan en la memoria del ESP32:
+    fase N      -> corrimiento en muestras (puede ser negativo)
+    vcal X      -> V por cuenta          ical X -> A por cuenta
+    barrido     -> imprime el FP para cada corrimiento posible (para calibrar)
+    info        -> muestra los valores guardados
 */
 
 #include <Wire.h>
 #include <LiquidCrystal_I2C.h>   // Libreria "LiquidCrystal I2C" (Frank de Brabander)
+#include <Preferences.h>
 
 // LCD 16x2 I2C (PCF8574T): GND->GND, VCC->5V, SDA->GPIO21, SCL->GPIO22
 // Direccion tipica 0x27. Si la pantalla queda en blanco, prueba 0x3F
 // y ajusta el contraste con el potenciometro azul de atras.
 LiquidCrystal_I2C lcd(0x27, 16, 2);
+Preferences prefs;
 
 const int PIN_V = 34;   // solo ADC1 (GPIO32-39) funciona junto con WiFi
 const int PIN_I = 35;
@@ -40,12 +51,17 @@ const int PIN_I = 35;
 // Calibrado el 26/nov/2026 contra el wattimetro (114.4 V, 0.368 A) en la PCB:
 //   VCAL: 0.45 x 1.092 = 0.4914
 //   ICAL: el sensor es el ACS712-30A, no el 05B -> 0.0183 (0.00653 x 2.80; el wattimetro dio x2.79)
+// Estos son los valores de fabrica; si se cambian por el Monitor Serie, manda lo guardado.
 const bool MODO_CAL = false;
 float VCAL = 0.4914;    // V por cuenta (calibrado con el wattimetro: 114.4 V)
 float ICAL = 0.0183;    // A por cuenta (ACS712-30A con divisor 10k/20k)
+int   FASE = 0;         // corrimiento del voltaje en muestras (se calibra con "barrido")
 
 const float FRECUENCIA = 60.0;  // Hz
-const int   CICLOS     = 20;    // ~333 ms por medicion
+const int   CICLOS     = 10;    // ~167 ms por medicion (las muestras se guardan en memoria)
+const int   NMAX       = 6000;  // muestras maximas por medicion
+int16_t bufV[NMAX], bufI[NMAX];
+bool barrido = false;           // lo pide el comando "barrido"
 
 // ---------- BANCO DE CAPACITORES SIMULADO (4 LEDs = 4 pasos) ----------
 // El codigo calcula el capacitor necesario para llevar el FP a FP_OBJETIVO
@@ -59,12 +75,38 @@ void mostrarPasos(int pasos) {
   for (int k = 0; k < 4; k++) digitalWrite(LEDS[k], k < pasos ? HIGH : LOW);
 }
 
+// covarianza entre el voltaje corrido k muestras y la corriente
+double covarianza(int n, double mV, double mI, int k) {
+  int a = k < 0 ? -k : 0, b = k > 0 ? n - k : n;
+  if (b - a < 100) return 0;
+  double s = 0;
+  for (int j = a; j < b; j++) s += (bufV[j + k] - mV) * (bufI[j] - mI);
+  return s / (b - a);
+}
+
+void comandos() {
+  if (!Serial.available()) return;
+  String c = Serial.readStringUntil('\n'); c.trim();
+  if (c.startsWith("fase ")) { FASE = c.substring(5).toInt(); prefs.putInt("fase", FASE); }
+  else if (c.startsWith("vcal ")) { VCAL = c.substring(5).toFloat(); prefs.putFloat("vcal", VCAL); }
+  else if (c.startsWith("ical ")) { ICAL = c.substring(5).toFloat(); prefs.putFloat("ical", ICAL); }
+  else if (c == "barrido") { barrido = true; }
+  else if (c != "info") return;
+  Serial.printf("#AJUSTES vcal=%.5f ical=%.5f fase=%d\n", VCAL, ICAL, FASE);
+}
+
 void setup() {
   for (int k = 0; k < 4; k++) pinMode(LEDS[k], OUTPUT);
   analogReadResolution(12);           // 0..4095
   analogSetAttenuation(ADC_11db);     // rango ~0..3.1 V
   Serial.begin(115200);
+  Serial.setTimeout(50);
+  prefs.begin("medidorfp", false);
+  VCAL = prefs.getFloat("vcal", VCAL);
+  ICAL = prefs.getFloat("ical", ICAL);
+  FASE = prefs.getInt("fase", FASE);
   Serial.println("Medidor de factor de potencia (ESP32) listo");
+  Serial.printf("#AJUSTES vcal=%.5f ical=%.5f fase=%d\n", VCAL, ICAL, FASE);
 
   Wire.begin(21, 22);
   lcd.init();
@@ -75,35 +117,36 @@ void setup() {
 }
 
 void loop() {
+  comandos();
   unsigned long durUs = (unsigned long)(1e6 * CICLOS / FRECUENCIA);
-  int64_t sV = 0, sI = 0, sVV = 0, sII = 0, sVI = 0;   // 64 bits: muchas muestras
-  int64_t n = 0;
-
+  int n = 0;
   unsigned long t0 = micros();
-  while (micros() - t0 < durUs) {
+  while (micros() - t0 < durUs && n < NMAX) {
     int i1 = analogRead(PIN_I);
     int v  = analogRead(PIN_V);
     int i2 = analogRead(PIN_I);        // promedio de i1,i2 queda alineado con v
-    int vc = v - 2048;
-    int ic = ((i1 + i2) >> 1) - 2048;
-    sV  += vc;  sI += ic;
-    sVV += (int64_t)vc * vc;
-    sII += (int64_t)ic * ic;
-    sVI += (int64_t)vc * ic;
-    n++;
+    bufV[n] = v; bufI[n] = (i1 + i2) >> 1; n++;
+  }
+  double dtUs = (double)(micros() - t0) / n;   // tiempo entre muestras
+
+  double sV = 0, sI = 0;
+  for (int j = 0; j < n; j++) { sV += bufV[j]; sI += bufI[j]; }
+  double mV = sV / n, mI = sI / n;
+  double varV = 0, varI = 0;
+  for (int j = 0; j < n; j++) { double a = bufV[j] - mV, b = bufI[j] - mI; varV += a * a; varI += b * b; }
+  varV /= n; varI /= n;
+  double vCuentas = sqrt(varV), iCuentas = sqrt(varI);
+
+  if (barrido) {   // FP sin calibrar para cada corrimiento, de -150 a +150 muestras
+    barrido = false;
+    Serial.printf("#BARRIDO dt_us=%.2f n=%d", dtUs, n);
+    for (int k = -150; k <= 150; k += 2) Serial.printf(" %d:%.4f", k, covarianza(n, mV, mI, k) / (vCuentas * iCuentas + 1e-9));
+    Serial.println();
   }
 
-  double mV = (double)sV / n, mI = (double)sI / n;
-  double varV = (double)sVV / n - mV * mV;
-  double varI = (double)sII / n - mI * mI;
-  double cov  = (double)sVI / n - mV * mI;
-
-  double vCuentas = sqrt(varV > 0 ? varV : 0);
-  double iCuentas = sqrt(varI > 0 ? varI : 0);
-
   if (MODO_CAL) {
-    Serial.printf("V cuentas rms: %.2f   I cuentas rms: %.2f   muestras: %lld   offsetV: %.0f  offsetI: %.0f\n",
-                  vCuentas, iCuentas, n, mV + 2048, mI + 2048);
+    Serial.printf("V cuentas rms: %.2f   I cuentas rms: %.2f   muestras: %d   offsetV: %.0f  offsetI: %.0f\n",
+                  vCuentas, iCuentas, n, mV, mI);
     char l1[17], l2[17];
     snprintf(l1, sizeof(l1), "CAL Vc:%-8.2f", vCuentas);
     snprintf(l2, sizeof(l2), "    Ic:%-8.2f", iCuentas);
@@ -113,6 +156,7 @@ void loop() {
     return;
   }
 
+  double cov  = covarianza(n, mV, mI, FASE);
   double Vrms = vCuentas * VCAL;
   double Irms = iCuentas * ICAL;
   double P    = fabs(cov * VCAL * ICAL);   // si sale negativo, la pinza esta al reves
@@ -145,7 +189,7 @@ void loop() {
   lcd.setCursor(0, 0); lcd.print(l1);
   lcd.setCursor(0, 1); lcd.print(l2);
 
-  Serial.printf("V=%.1f V  I=%.3f A  P=%.1f W  S=%.1f VA  Q=%.1f VAR  FP=%.3f  phi=%.1f  C_nec=%.1f uF  pasos=%d\n",
-                Vrms, Irms, P, S, Q, FP, phi, cNecUF, pasos);
+  Serial.printf("V=%.1f V  I=%.3f A  P=%.1f W  S=%.1f VA  Q=%.1f VAR  FP=%.3f  phi=%.1f  C_nec=%.1f uF  pasos=%d  fase=%d\n",
+                Vrms, Irms, P, S, Q, FP, phi, cNecUF, pasos, FASE);
   delay(500);
 }
