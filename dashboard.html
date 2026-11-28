@@ -103,7 +103,7 @@ canvas.barr { width: 100%; height: 120px; display: block; background: var(--bg);
   <section class="card">
     <div class="lbl">Últimos 2 minutos</div>
     <canvas class="chart" id="chart"></canvas>
-    <div class="leg"><span style="--c: var(--ok)">FP (0 a 1, eje izquierdo)</span><span style="--c: var(--i)">corriente A (eje derecho)</span><span style="--c: var(--ink)">línea punteada = meta 0.95</span></div>
+    <div class="leg"><span style="--c: var(--ok)">FP (0 a 1, eje izquierdo)</span><span style="--c: var(--i)">corriente A (eje derecho)</span><span style="--c: var(--ink)" id="legMeta">línea punteada = meta 0.95</span></div>
   </section>
 
   <section class="card">
@@ -154,23 +154,43 @@ canvas.barr { width: 100%; height: 120px; display: block; background: var(--bg);
     <div class="formula">P = promedio(V corrido FASE muestras × I) × VCAL × ICAL · FP = P / (V × I)</div>
   </div>
 
+  <div class="grupo">
+    <h3>Banco de capacitores (LEDs) <span id="bNow">—</span></h3>
+    <div class="fila"><label for="fpobj">FP objetivo</label><input id="fpobj" type="number" step="0.01" min="0.5" max="0.99"><button id="setO">Aplicar</button></div>
+    <div class="fila"><label for="paso">µF por LED</label><input id="paso" type="number" step="0.1" min="0.1" max="100"><button id="setP">Aplicar</button></div>
+    <div class="prev" id="bInfo"></div>
+    <div class="lbl" style="margin-top:4px">Calibrar para que 1 bobina = 1 LED</div>
+    <div class="fila"><label>1. Solo el ventilador, sin bobinas</label><button id="calB0">Medir</button></div>
+    <div class="fila"><label>2. Ventilador + 1 bobina</label><button id="calB1">Calibrar</button></div>
+    <div class="prev" id="bPrev"></div>
+    <div class="formula">C = (Q − P·tan(acos FP objetivo)) / (2π·60·V²) · LEDs = C / µF por LED (redondeado hacia arriba, con 0.2 de tolerancia)</div>
+  </div>
+
   <p class="nota" style="margin:0">Los ajustes se guardan en la memoria del ESP32 y se quedan aunque lo desconectes. Para calibrar, hazlo con el motor girando y lee el wattímetro en ese momento.</p>
 </aside>
 </div>
 
 <script>
 const $ = (id) => document.getElementById(id);
-const FP_META = 0.95, PASO_UF = 5.0, F = 60;
+const F = 60;
+// FP objetivo y µF por LED: los manda el ESP32 en #AJUSTES (programa del 28-nov); 0.95 y 5 son los de fábrica
+let FP_META = 0.95, PASO_UF = 5.0;
 let ultimo = 0, hist = [], grabando = false;
 
 // foquitos (iguales a mostrarPasos() del programa)
 $("leds").innerHTML = [1, 2, 3, 4].map((k) => `<div class="led" id="led${k}"><i></i><b>D${k}</b>paso ${k}</div>`).join("");
-// marca de la meta 0.95 en el medidor
-{ const a = Math.PI * (1 - FP_META), cx = 100, cy = 100, r1 = 74, r2 = 98;
-  const m = $("meta"); m.setAttribute("x1", cx + r1 * Math.cos(a)); m.setAttribute("y1", cy - r1 * Math.sin(a)); m.setAttribute("x2", cx + r2 * Math.cos(a)); m.setAttribute("y2", cy - r2 * Math.sin(a)); }
 
 const MED = [["V", "Voltaje", "V", 1], ["I", "Corriente", "A", 3], ["P", "Potencia activa", "W", 1], ["S", "Aparente", "VA", 1], ["Q", "Reactiva", "VAR", 1], ["C", "Capacitor para 0.95", "µF", 1]];
-$("medidas").innerHTML = MED.map(([k, n]) => `<div class="m"><div class="lbl">${n}</div><div class="val" id="m${k}">—</div><div class="rng" id="r${k}"></div></div>`).join("");
+$("medidas").innerHTML = MED.map(([k, n]) => `<div class="m"><div class="lbl" id="l${k}">${n}</div><div class="val" id="m${k}">—</div><div class="rng" id="r${k}"></div></div>`).join("");
+
+// marca de la meta en el medidor, leyenda y etiqueta del capacitor
+function ponerMeta() {
+  const a = Math.PI * (1 - FP_META), cx = 100, cy = 100, r1 = 74, r2 = 98;
+  const m = $("meta"); m.setAttribute("x1", cx + r1 * Math.cos(a)); m.setAttribute("y1", cy - r1 * Math.sin(a)); m.setAttribute("x2", cx + r2 * Math.cos(a)); m.setAttribute("y2", cy - r2 * Math.sin(a));
+  $("legMeta").textContent = `línea punteada = meta ${FP_META.toFixed(2)}`;
+  $("lC").textContent = `Capacitor para ${FP_META.toFixed(2)}`;
+}
+ponerMeta();
 
 // si el programa no manda C_nec/pasos, se calculan igual que en el ESP32
 function completar(f) {
@@ -185,13 +205,13 @@ const color = (fp) => (fp >= 0.95 ? "var(--ok)" : fp >= 0.85 ? "var(--warn)" : "
 
 function pintar(f) {
   $("fp").textContent = f.FP.toFixed(3); $("fp").style.color = color(f.FP);
-  $("fpsub").textContent = `φ ${f.phi.toFixed(1)}° · ${f.FP >= 0.95 ? "bien, ≥ 0.95" : "inductivo, falta corregir"}`;
+  $("fpsub").textContent = `φ ${f.phi.toFixed(1)}° · ${f.FP >= FP_META ? `bien, ≥ ${FP_META.toFixed(2)}` : "inductivo, falta corregir"}`;
   $("arco").setAttribute("stroke-dasharray", `${(f.FP * 100).toFixed(1)} 1000`); $("arco").setAttribute("stroke", color(f.FP));
   $("arco").style.opacity = f.FP > 0.01 ? 1 : 0;
   const vals = { V: f.V, I: f.I, P: f.P, S: f.S, Q: f.Q, C: f.C_nec };
   for (const [k, , u, d] of MED) $("m" + k).innerHTML = `${vals[k].toFixed(d)}<small>${u}</small>`;
   for (let k = 1; k <= 4; k++) $("led" + k).classList.toggle("on", k <= f.pasos);
-  $("ledtxt").textContent = f.pasos ? `${f.pasos} paso${f.pasos > 1 ? "s" : ""} de ${PASO_UF} µF: harían falta ~${f.C_nec.toFixed(1)} µF para llegar a 0.95` : "Ningún paso: el FP ya está en 0.95 o no hay carga";
+  $("ledtxt").textContent = f.pasos ? `${f.pasos} paso${f.pasos > 1 ? "s" : ""} de ${+PASO_UF.toFixed(2)} µF: harían falta ~${f.C_nec.toFixed(1)} µF para llegar a ${FP_META.toFixed(2)}` : `Ningún paso: el FP ya está en ${FP_META.toFixed(2)} o no hay carga`;
 }
 
 function dibujar() {
@@ -204,7 +224,7 @@ function dibujar() {
   c.font = "10px ui-monospace, Consolas, monospace"; c.fillStyle = css("--muted"); c.strokeStyle = css("--grid"); c.lineWidth = 1;
   for (const v of [0, 0.25, 0.5, 0.75, 1]) { c.beginPath(); c.moveTo(L, Yf(v)); c.lineTo(w - R, Yf(v)); c.stroke(); c.fillText(v.toFixed(2), 2, Yf(v) + 3); c.fillText((v * imax).toFixed(2), w - R + 4, Yf(v) + 3); }
   for (let s = 0; s <= 120; s += 30) { const x = X(now - s * 1000); c.fillText(s ? `-${s}s` : "ahora", Math.min(x - 10, w - R - 26), h - 5); }
-  c.setLineDash([4, 4]); c.strokeStyle = css("--ink"); c.beginPath(); c.moveTo(L, Yf(0.95)); c.lineTo(w - R, Yf(0.95)); c.stroke(); c.setLineDash([]);
+  c.setLineDash([4, 4]); c.strokeStyle = css("--ink"); c.beginPath(); c.moveTo(L, Yf(FP_META)); c.lineTo(w - R, Yf(FP_META)); c.stroke(); c.setLineDash([]);
   const pts = hist.filter((f) => f.ms >= t0);
   for (const [key, col, Y] of [["FP", css("--ok"), Yf], ["I", css("--i"), Yi]]) {
     c.strokeStyle = col; c.lineWidth = 2; c.beginPath(); pts.forEach((f, i) => (i ? c.lineTo(X(f.ms), Y(f[key])) : c.moveTo(X(f.ms), Y(f[key])))); c.stroke();
@@ -263,14 +283,25 @@ async function leerAjustes() {
     const d = await (await fetch("/api/ajustes", { cache: "no-store" })).json();
     if (d.ajustes && (!ajustes || d.ajustes.t !== ajustes.t)) {
       ajustes = d.ajustes;
-      $("guardado").textContent = `Guardado: VCAL ${ajustes.vcal.toFixed(5)} · ICAL ${ajustes.ical.toFixed(5)} · FASE ${ajustes.fase} (${new Date(ajustes.t).toLocaleTimeString()})`;
-      for (const [id, v] of [["vcal", ajustes.vcal], ["ical", ajustes.ical], ["fase", ajustes.fase]]) if (document.activeElement !== $(id)) $(id).value = v;
+      const banco = ajustes.fpobj !== null;
+      if (banco) { FP_META = ajustes.fpobj; PASO_UF = ajustes.paso; ponerMeta(); }
+      $("guardado").textContent = `Guardado: VCAL ${ajustes.vcal.toFixed(5)} · ICAL ${ajustes.ical.toFixed(5)} · FASE ${ajustes.fase}` +
+        (banco ? ` · FP obj ${FP_META.toFixed(3)} · ${+PASO_UF.toFixed(2)} µF/LED` : "") + ` (${new Date(ajustes.t).toLocaleTimeString()})`;
+      for (const [id, v] of [["vcal", ajustes.vcal], ["ical", ajustes.ical], ["fase", ajustes.fase], ["fpobj", FP_META], ["paso", PASO_UF]]) if (document.activeElement !== $(id)) $(id).value = v;
+      for (const id of ["fpobj", "paso", "setO", "setP", "calB0", "calB1"]) $(id).disabled = !banco;
+      if (!banco) $("bInfo").textContent = "El ESP32 tiene el programa anterior (FP objetivo 0.95 y 5 µF fijos). Carga el del 28-nov para cambiarlos.";
     }
     if (d.barrido) { if (!barridoT) barridoT = d.barrido.t; ultimoBarrido = d.barrido; dibujarBarrido(); }
   } catch (e) {}
   const v = prom("V"), i = prom("I"), p = prom("P"), fp = prom("FP");
   $("vNow").textContent = v ? `ahora ${v.toFixed(1)} V` : "sin carga"; $("iNow").textContent = i ? `ahora ${i.toFixed(3)} A` : "sin carga";
   $("pNow").textContent = p ? `ahora ${p.toFixed(1)} W · FP ${fp.toFixed(3)}` : "sin carga";
+  const c = prom("C_nec"); $("bNow").textContent = c !== null ? `ahora ${c.toFixed(1)} µF` : "sin carga";
+  if (ajustes && ajustes.fpobj !== null) {
+    // VAR que cubre cada LED al voltaje de ahora (o 114 V sin carga)
+    const vv = v || 114, varLed = PASO_UF * 1e-6 * 2 * Math.PI * F * vv * vv;
+    $("bInfo").textContent = `Cada LED = ${+PASO_UF.toFixed(2)} µF ≈ ${varLed.toFixed(1)} VAR a ${vv.toFixed(0)} V. Prenden cuando la reactiva pasa de lo que permite FP ${FP_META.toFixed(2)}.`;
+  }
 }
 let ultimoBarrido = null, marca = null;
 function dibujarBarrido() {
@@ -338,6 +369,33 @@ $("calF").onclick = async () => {
   }
   $("fPrev").textContent = "No llegó el barrido. ¿Está corriendo el lector (leer_serie.ps1)?";
 };
+// ---- banco de capacitores: FP objetivo y µF por LED
+$("setO").onclick = () => { const v = +$("fpobj").value; if (v >= 0.5 && v <= 0.99) cmd("fpobj " + v.toFixed(3)); else msg("FP objetivo entre 0.50 y 0.99", false); };
+$("setP").onclick = () => { const v = +$("paso").value; if (v >= 0.1 && v <= 100) cmd("paso " + v.toFixed(2)); else msg("µF por LED entre 0.1 y 100", false); };
+// capacitor para llegar a "obj" con P, Q y V dados (sin recortar: sale negativo si ya está mejor que obj)
+const cPara = (P, Q, V, obj) => (Q - P * Math.tan(Math.acos(obj))) / (2 * Math.PI * F * V * V) * 1e6;
+let sinBobinas = null;
+$("calB0").onclick = () => {
+  const P = prom("P"), Q = prom("Q"), V = prom("V"), fp = prom("FP");
+  if (!P) return ($("bPrev").textContent = "Prende el ventilador (sin bobinas) y espera unos segundos.");
+  sinBobinas = { P, Q, V, fp };
+  $("bPrev").textContent = `Sin bobinas: FP ${fp.toFixed(3)}, Q ${Q.toFixed(1)} VAR, P ${P.toFixed(1)} W. Ahora conecta 1 bobina, espera unos segundos y aprieta Calibrar.`;
+};
+$("calB1").onclick = async () => {
+  if (!sinBobinas) return ($("bPrev").textContent = "Primero el paso 1: medir solo el ventilador.");
+  const P = prom("P"), Q = prom("Q"), V = prom("V"), fp = prom("FP");
+  if (!P) return ($("bPrev").textContent = "No hay carga: prende el ventilador con 1 bobina.");
+  const qBobina = Q - sinBobinas.Q;
+  if (qBobina < 2) return ($("bPrev").textContent = `La reactiva casi no cambió (${qBobina.toFixed(1)} VAR). ¿Está conectada la bobina?`);
+  // FP objetivo = FP del ventilador solo: así sin bobinas no prende ningún LED y cada bobina suma el mismo capacitor
+  const obj = Math.min(0.99, Math.max(0.5, Math.floor(sinBobinas.fp * 100) / 100));
+  const paso = cPara(P, Q, V, obj);
+  if (!(paso >= 0.1)) return ($("bPrev").textContent = "No salió un capacitor válido; repite las dos medidas.");
+  $("bPrev").textContent = `1 bobina mete ${qBobina.toFixed(1)} VAR (FP ${sinBobinas.fp.toFixed(3)} → ${fp.toFixed(3)}). FP objetivo ${obj.toFixed(2)} (el del ventilador solo) y ${paso.toFixed(2)} µF por LED: 1 bobina = 1 LED, 2 = 2…`;
+  $("fpobj").value = obj; $("paso").value = paso.toFixed(2);
+  await cmd("fpobj " + obj.toFixed(3)); await cmd("paso " + paso.toFixed(2));
+};
+
 leerAjustes(); setInterval(leerAjustes, 2000); setTimeout(() => cmd("info"), 500);
 addEventListener("resize", () => { dibujar(); dibujarBarrido(); });
 ciclo(); setInterval(ciclo, 700);

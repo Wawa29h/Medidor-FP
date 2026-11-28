@@ -1,8 +1,8 @@
 // Servidor local del medidor: node servir.js  ->  http://localhost:8137/ (dashboard) y /MedidorFP_3D.html
 // API para el dashboard (lee ..\datos\serie.log, que escribe leer_serie.ps1):
 //   GET  /api/datos?desde=N   lecturas nuevas (N = ultimo numero recibido)
-//   GET  /api/ajustes         ultimos ajustes que reporto el ESP32 (vcal, ical, fase) y el ultimo barrido de fase
-//   POST /api/cmd?c=texto     manda un comando al ESP32 (fase N, vcal X, ical X, barrido, info)
+//   GET  /api/ajustes         ultimos ajustes que reporto el ESP32 (vcal, ical, fase, fpobj, paso) y el ultimo barrido de fase
+//   POST /api/cmd?c=texto     manda un comando al ESP32 (fase N, vcal X, ical X, fpobj X, paso X, barrido, info)
 //   GET  /api/toma            estado de la toma (grabando o no, lecturas, promedios)
 //   POST /api/toma?accion=iniciar|detener   al detener guarda ..\datos\toma_AAAAMMDD_HHMMSS.csv
 const http = require("http"), fs = require("fs"), path = require("path");
@@ -22,8 +22,9 @@ function leer() {
     const k = linea.indexOf(";"); if (k < 0) continue;
     const t = linea.slice(0, k), s = linea.slice(k + 1).trim();
     if (s.startsWith("#AJUSTES")) {
-      const m = s.match(/vcal=([-\d.]+) ical=([-\d.]+) fase=(-?\d+)/);
-      if (m) ajustes = { t, vcal: +m[1], ical: +m[2], fase: +m[3] };
+      const m = s.match(/vcal=([-\d.]+) ical=([-\d.]+) fase=(-?\d+)(?: fpobj=([\d.]+) paso=([\d.]+))?/);
+      // fpobj y paso solo los manda el programa del 28-nov; con el anterior quedan en null
+      if (m) ajustes = { t, vcal: +m[1], ical: +m[2], fase: +m[3], fpobj: m[4] ? +m[4] : null, paso: m[5] ? +m[5] : null };
       continue;
     }
     if (s.startsWith("#BARRIDO")) {
@@ -53,7 +54,7 @@ const resumen = (filas) => {
   return o;
 };
 const json = (res, obj) => { res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }); res.end(JSON.stringify(obj)); };
-const PERMITIDO = /^(fase -?\d{1,3}|vcal \d{1,2}(\.\d{1,6})?|ical \d{1,2}(\.\d{1,6})?|barrido|info)$/;
+const PERMITIDO = /^(fase -?\d{1,3}|vcal \d{1,2}(\.\d{1,6})?|ical \d{1,2}(\.\d{1,6})?|fpobj (0\.\d{1,3}|1(\.0{1,3})?)|paso \d{1,3}(\.\d{1,3})?|barrido|info)$/;
 
 http.createServer((req, res) => {
   const u = new URL(req.url, "http://localhost");

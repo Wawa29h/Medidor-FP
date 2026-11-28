@@ -26,6 +26,9 @@
     vcal X      -> V por cuenta          ical X -> A por cuenta
     barrido     -> imprime el FP para cada corrimiento posible (para calibrar)
     info        -> muestra los valores guardados
+  Desde el 28/nov/2026 tambien (para la demostracion con bobinas):
+    fpobj X     -> FP objetivo del banco de capacitores (0.50 a 0.999)
+    paso X      -> microfaradios por LED (0.1 a 100)
 */
 
 #include <Wire.h>
@@ -67,9 +70,10 @@ bool barrido = false;           // lo pide el comando "barrido"
 // El codigo calcula el capacitor necesario para llevar el FP a FP_OBJETIVO
 // y enciende un LED por cada paso de C_PASO_UF que haria falta conectar.
 // Supone carga inductiva (motor + bobinas), que es el caso real.
+// FP_OBJETIVO y C_PASO_UF se cambian por serie ("fpobj X", "paso X") y se guardan en la memoria.
 const int   LEDS[4]      = {25, 26, 27, 14};   // paso 1, 2, 3, 4
-const float FP_OBJETIVO  = 0.95;
-const float C_PASO_UF    = 5.0;                // microfaradios por paso (LED)
+float FP_OBJETIVO  = 0.95;
+float C_PASO_UF    = 5.0;                      // microfaradios por paso (LED)
 
 void mostrarPasos(int pasos) {
   for (int k = 0; k < 4; k++) digitalWrite(LEDS[k], k < pasos ? HIGH : LOW);
@@ -84,15 +88,27 @@ double covarianza(int n, double mV, double mI, int k) {
   return s / (b - a);
 }
 
+void imprimirAjustes() {
+  Serial.printf("#AJUSTES vcal=%.5f ical=%.5f fase=%d fpobj=%.3f paso=%.2f\n", VCAL, ICAL, FASE, FP_OBJETIVO, C_PASO_UF);
+}
+
 void comandos() {
   if (!Serial.available()) return;
   String c = Serial.readStringUntil('\n'); c.trim();
   if (c.startsWith("fase ")) { FASE = c.substring(5).toInt(); prefs.putInt("fase", FASE); }
   else if (c.startsWith("vcal ")) { VCAL = c.substring(5).toFloat(); prefs.putFloat("vcal", VCAL); }
   else if (c.startsWith("ical ")) { ICAL = c.substring(5).toFloat(); prefs.putFloat("ical", ICAL); }
+  else if (c.startsWith("fpobj ")) {
+    float x = c.substring(6).toFloat();
+    if (x >= 0.5 && x <= 0.999) { FP_OBJETIVO = x; prefs.putFloat("fpobj", x); }
+  }
+  else if (c.startsWith("paso ")) {
+    float x = c.substring(5).toFloat();
+    if (x >= 0.1 && x <= 100) { C_PASO_UF = x; prefs.putFloat("paso", x); }
+  }
   else if (c == "barrido") { barrido = true; }
   else if (c != "info") return;
-  Serial.printf("#AJUSTES vcal=%.5f ical=%.5f fase=%d\n", VCAL, ICAL, FASE);
+  imprimirAjustes();
 }
 
 void setup() {
@@ -105,8 +121,10 @@ void setup() {
   VCAL = prefs.getFloat("vcal", VCAL);
   ICAL = prefs.getFloat("ical", ICAL);
   FASE = prefs.getInt("fase", FASE);
+  FP_OBJETIVO = prefs.getFloat("fpobj", FP_OBJETIVO);
+  C_PASO_UF   = prefs.getFloat("paso", C_PASO_UF);
   Serial.println("Medidor de factor de potencia (ESP32) listo");
-  Serial.printf("#AJUSTES vcal=%.5f ical=%.5f fase=%d\n", VCAL, ICAL, FASE);
+  imprimirAjustes();
 
   Wire.begin(21, 22);
   lcd.init();
