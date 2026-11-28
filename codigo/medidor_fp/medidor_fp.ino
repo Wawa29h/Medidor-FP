@@ -32,6 +32,7 @@
     sim N       -> suma N bobinas SIMULADAS en paralelo (0 a 4) para bajar el FP sin conectar nada.
                    No se guarda: al reiniciar vuelve a 0. El LCD muestra "FP*" mientras hay simuladas.
     simh X      -> inductancia de cada bobina simulada en henrios (0.1 a 20), se guarda
+    crudo       -> imprime una vez el centro, rms, min y max en cuentas del ADC de V e I (diagnostico)
 */
 
 #include <Wire.h>
@@ -68,6 +69,7 @@ const int   CICLOS     = 10;    // ~167 ms por medicion (las muestras se guardan
 const int   NMAX       = 6000;  // muestras maximas por medicion
 int16_t bufV[NMAX], bufI[NMAX];
 bool barrido = false;           // lo pide el comando "barrido"
+bool crudo   = false;           // lo pide el comando "crudo": cuentas del ADC sin procesar (diagnostico)
 
 // ---------- BANCO DE CAPACITORES SIMULADO (4 LEDs = 4 pasos) ----------
 // El codigo calcula el capacitor necesario para llevar el FP a FP_OBJETIVO
@@ -125,6 +127,7 @@ void comandos() {
     if (x >= 0 && x <= 4) SIM_N = x;
   }
   else if (c == "barrido") { barrido = true; }
+  else if (c == "crudo") { crudo = true; return; }
   else if (c != "info") return;
   imprimirAjustes();
 }
@@ -173,6 +176,17 @@ void loop() {
   for (int j = 0; j < n; j++) { double a = bufV[j] - mV, b = bufI[j] - mI; varV += a * a; varI += b * b; }
   varV /= n; varI /= n;
   double vCuentas = sqrt(varV), iCuentas = sqrt(varI);
+
+  if (crudo) {     // diagnostico: centro (offset) y amplitud rms en cuentas del ADC (0..4095)
+    crudo = false;
+    int vmin = 4095, vmax = 0, imin = 4095, imax = 0;
+    for (int j = 0; j < n; j++) {
+      if (bufV[j] < vmin) vmin = bufV[j]; if (bufV[j] > vmax) vmax = bufV[j];
+      if (bufI[j] < imin) imin = bufI[j]; if (bufI[j] > imax) imax = bufI[j];
+    }
+    Serial.printf("#CRUDO V: centro=%.0f rms=%.2f min=%d max=%d   I: centro=%.0f rms=%.2f min=%d max=%d   n=%d\n",
+                  mV, vCuentas, vmin, vmax, mI, iCuentas, imin, imax, n);
+  }
 
   if (barrido) {   // FP sin calibrar para cada corrimiento, de -150 a +150 muestras
     barrido = false;

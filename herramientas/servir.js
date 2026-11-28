@@ -55,7 +55,7 @@ const resumen = (filas) => {
   return o;
 };
 const json = (res, obj) => { res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }); res.end(JSON.stringify(obj)); };
-const PERMITIDO = /^(fase -?\d{1,3}|vcal \d{1,2}(\.\d{1,6})?|ical \d{1,2}(\.\d{1,6})?|fpobj (0\.\d{1,3}|1(\.0{1,3})?)|paso \d{1,3}(\.\d{1,3})?|sim [0-4]|simh \d{1,2}(\.\d{1,3})?|barrido|info)$/;
+const PERMITIDO = /^(fase -?\d{1,3}|vcal \d{1,2}(\.\d{1,6})?|ical \d{1,2}(\.\d{1,6})?|fpobj (0\.\d{1,3}|1(\.0{1,3})?)|paso \d{1,3}(\.\d{1,3})?|sim [0-4]|simh \d{1,2}(\.\d{1,3})?|crudo|barrido|info)$/;
 
 http.createServer((req, res) => {
   const u = new URL(req.url, "http://localhost");
