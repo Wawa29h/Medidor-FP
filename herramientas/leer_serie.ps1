@@ -1,6 +1,6 @@
 # Lee el ESP32 por el puerto serie y guarda cada linea con su hora en ..\datos\serie.log
 # Lo usa el dashboard (servir.js lee ese archivo). Para cortarlo: cerrar la ventana o matar el proceso.
-# Para mandarle un comando al ESP32 (fase N, vcal X, ical X, fpobj X, paso X, barrido, info): escribirlo en ..\datos\cmd.txt;
+# Para mandarle un comando al ESP32 (fase N, vcal X, ical X, fpobj X, paso X, sim N, simh X, barrido, info): escribirlo en ..\datos\cmd.txt;
 # el lector lo envia y borra el archivo.
 # powershell -ExecutionPolicy Bypass -File leer_serie.ps1 [-Puerto COM3]
 param([string]$Puerto = 'COM3', [int]$Baud = 115200)

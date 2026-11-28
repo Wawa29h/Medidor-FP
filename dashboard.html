@@ -68,6 +68,9 @@ th { color: var(--muted); font-weight: 600; font-size: 0.72rem; text-transform: 
 .ok-msg { color: var(--ok); } .err-msg { color: var(--bad); }
 .formula { font: 0.75rem var(--mono); color: var(--muted); background: var(--bg); border-radius: 5px; padding: 6px 8px; }
 canvas.barr { width: 100%; height: 120px; display: block; background: var(--bg); border-radius: 5px; }
+.simtag { display: none; margin: 6px auto 0; width: fit-content; padding: 3px 10px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; color: var(--bg); background: var(--warn); }
+.simtag.on { display: block; }
+.simnum { font: 1.3rem var(--mono); min-width: 2ch; text-align: center; }
 </style>
 </head>
 <body>
@@ -90,6 +93,7 @@ canvas.barr { width: 100%; height: 120px; display: block; background: var(--bg);
       </svg>
       <div class="fpnum" id="fp">—</div>
       <div class="fpsub" id="fpsub">φ —</div>
+      <div class="simtag" id="simTag"></div>
       <div class="leds" id="leds"></div>
       <div class="ledtxt" id="ledtxt">Los foquitos son los LEDs D1–D4 de la placa (GPIO25, 26, 27, 14).</div>
     </div>
@@ -155,11 +159,19 @@ canvas.barr { width: 100%; height: 120px; display: block; background: var(--bg);
   </div>
 
   <div class="grupo">
+    <h3>Simular bobinas <span id="sNow">—</span></h3>
+    <div class="fila"><label>Bobinas simuladas en paralelo</label><button class="mini sec" id="sMenos" aria-label="Quitar una bobina simulada">−</button><span class="simnum" id="simN">0</span><button class="mini sec" id="sMas" aria-label="Agregar una bobina simulada">+</button><button class="mini sec" id="sCero">Quitar</button></div>
+    <div class="fila"><label for="simh">Inductancia de cada una (H)</label><input id="simh" type="number" step="0.1" min="0.1" max="20"><button id="setH">Aplicar</button></div>
+    <div class="prev" id="sInfo"></div>
+    <div class="formula">Q bobina = V² / (2π·60·L) · se suma a la Q medida · S = √(P² + Q²) · I = S / V · FP = P / S</div>
+  </div>
+
+  <div class="grupo">
     <h3>Banco de capacitores (LEDs) <span id="bNow">—</span></h3>
     <div class="fila"><label for="fpobj">FP objetivo</label><input id="fpobj" type="number" step="0.01" min="0.5" max="0.99"><button id="setO">Aplicar</button></div>
     <div class="fila"><label for="paso">µF por LED</label><input id="paso" type="number" step="0.1" min="0.1" max="100"><button id="setP">Aplicar</button></div>
     <div class="prev" id="bInfo"></div>
-    <div class="lbl" style="margin-top:4px">Calibrar para que 1 bobina = 1 LED</div>
+    <div class="lbl" style="margin-top:4px">Calibrar para que 1 bobina = 1 LED (real o simulada)</div>
     <div class="fila"><label>1. Solo el ventilador, sin bobinas</label><button id="calB0">Medir</button></div>
     <div class="fila"><label>2. Ventilador + 1 bobina</label><button id="calB1">Calibrar</button></div>
     <div class="prev" id="bPrev"></div>
@@ -211,6 +223,8 @@ function pintar(f) {
   const vals = { V: f.V, I: f.I, P: f.P, S: f.S, Q: f.Q, C: f.C_nec };
   for (const [k, , u, d] of MED) $("m" + k).innerHTML = `${vals[k].toFixed(d)}<small>${u}</small>`;
   for (let k = 1; k <= 4; k++) $("led" + k).classList.toggle("on", k <= f.pasos);
+  $("simTag").classList.toggle("on", f.sim > 0);
+  $("simTag").textContent = f.sim > 0 ? `SIMULADO · ${f.sim} bobina${f.sim > 1 ? "s" : ""} de ${ajustes && ajustes.simh ? +ajustes.simh.toFixed(2) : "?"} H` : "";
   $("ledtxt").textContent = f.pasos ? `${f.pasos} paso${f.pasos > 1 ? "s" : ""} de ${+PASO_UF.toFixed(2)} µF: harían falta ~${f.C_nec.toFixed(1)} µF para llegar a ${FP_META.toFixed(2)}` : `Ningún paso: el FP ya está en ${FP_META.toFixed(2)} o no hay carga`;
 }
 
@@ -290,6 +304,10 @@ async function leerAjustes() {
       for (const [id, v] of [["vcal", ajustes.vcal], ["ical", ajustes.ical], ["fase", ajustes.fase], ["fpobj", FP_META], ["paso", PASO_UF]]) if (document.activeElement !== $(id)) $(id).value = v;
       for (const id of ["fpobj", "paso", "setO", "setP", "calB0", "calB1"]) $(id).disabled = !banco;
       if (!banco) $("bInfo").textContent = "El ESP32 tiene el programa anterior (FP objetivo 0.95 y 5 µF fijos). Carga el del 28-nov para cambiarlos.";
+      const sim = ajustes.sim !== null;
+      for (const id of ["sMenos", "sMas", "sCero", "simh", "setH"]) $(id).disabled = !sim;
+      if (sim) { $("simN").textContent = ajustes.sim; if (document.activeElement !== $("simh")) $("simh").value = ajustes.simh; }
+      else $("sInfo").textContent = "El ESP32 tiene un programa sin bobinas simuladas. Carga el del 28-nov.";
     }
     if (d.barrido) { if (!barridoT) barridoT = d.barrido.t; ultimoBarrido = d.barrido; dibujarBarrido(); }
   } catch (e) {}
@@ -297,6 +315,11 @@ async function leerAjustes() {
   $("vNow").textContent = v ? `ahora ${v.toFixed(1)} V` : "sin carga"; $("iNow").textContent = i ? `ahora ${i.toFixed(3)} A` : "sin carga";
   $("pNow").textContent = p ? `ahora ${p.toFixed(1)} W · FP ${fp.toFixed(3)}` : "sin carga";
   const c = prom("C_nec"); $("bNow").textContent = c !== null ? `ahora ${c.toFixed(1)} µF` : "sin carga";
+  if (ajustes && ajustes.sim !== null) {
+    const vv = v || 114, L = ajustes.simh, q = vv * vv / (2 * Math.PI * F * L);
+    $("sNow").textContent = ajustes.sim ? `${ajustes.sim} conectada${ajustes.sim > 1 ? "s" : ""}` : "ninguna";
+    $("sInfo").textContent = `Cada una de ${+L.toFixed(2)} H ≈ ${q.toFixed(1)} VAR y ${(vv / (2 * Math.PI * F * L)).toFixed(2)} A a ${vv.toFixed(0)} V. Se quitan solas si el ESP32 se reinicia.`;
+  }
   if (ajustes && ajustes.fpobj !== null) {
     // VAR que cubre cada LED al voltaje de ahora (o 114 V sin carga)
     const vv = v || 114, varLed = PASO_UF * 1e-6 * 2 * Math.PI * F * vv * vv;
@@ -369,6 +392,13 @@ $("calF").onclick = async () => {
   }
   $("fPrev").textContent = "No llegó el barrido. ¿Está corriendo el lector (leer_serie.ps1)?";
 };
+// ---- bobinas simuladas (0 a 4); el ESP32 confirma con #AJUSTES
+const simActual = () => (ajustes && ajustes.sim !== null ? ajustes.sim : 0);
+$("sMenos").onclick = () => { const n = Math.max(0, simActual() - 1); $("simN").textContent = n; cmd("sim " + n); };
+$("sMas").onclick = () => { const n = Math.min(4, simActual() + 1); $("simN").textContent = n; cmd("sim " + n); };
+$("sCero").onclick = () => { $("simN").textContent = 0; cmd("sim 0"); };
+$("setH").onclick = () => { const v = +$("simh").value; if (v >= 0.1 && v <= 20) cmd("simh " + v.toFixed(2)); else msg("Inductancia entre 0.1 y 20 H", false); };
+
 // ---- banco de capacitores: FP objetivo y µF por LED
 $("setO").onclick = () => { const v = +$("fpobj").value; if (v >= 0.5 && v <= 0.99) cmd("fpobj " + v.toFixed(3)); else msg("FP objetivo entre 0.50 y 0.99", false); };
 $("setP").onclick = () => { const v = +$("paso").value; if (v >= 0.1 && v <= 100) cmd("paso " + v.toFixed(2)); else msg("µF por LED entre 0.1 y 100", false); };

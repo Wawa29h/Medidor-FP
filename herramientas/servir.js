@@ -2,14 +2,14 @@
 // API para el dashboard (lee ..\datos\serie.log, que escribe leer_serie.ps1):
 //   GET  /api/datos?desde=N   lecturas nuevas (N = ultimo numero recibido)
 //   GET  /api/ajustes         ultimos ajustes que reporto el ESP32 (vcal, ical, fase, fpobj, paso) y el ultimo barrido de fase
-//   POST /api/cmd?c=texto     manda un comando al ESP32 (fase N, vcal X, ical X, fpobj X, paso X, barrido, info)
+//   POST /api/cmd?c=texto     manda un comando al ESP32 (fase N, vcal X, ical X, fpobj X, paso X, sim N, simh X, barrido, info)
 //   GET  /api/toma            estado de la toma (grabando o no, lecturas, promedios)
 //   POST /api/toma?accion=iniciar|detener   al detener guarda ..\datos\toma_AAAAMMDD_HHMMSS.csv
 const http = require("http"), fs = require("fs"), path = require("path");
 const root = path.join(__dirname, "..");
 const DATOS = path.join(root, "datos"), LOG = path.join(DATOS, "serie.log"), CMD = path.join(DATOS, "cmd.txt");
 const TIPOS = { ".html": "text/html; charset=utf-8", ".svg": "image/svg+xml", ".pdf": "application/pdf", ".js": "text/javascript", ".csv": "text/csv; charset=utf-8", ".json": "application/json" };
-const CAMPOS = ["V", "I", "P", "S", "Q", "FP", "phi", "C_nec", "pasos", "fase"];
+const CAMPOS = ["V", "I", "P", "S", "Q", "FP", "phi", "C_nec", "pasos", "fase", "sim"];   // sim = bobinas simuladas
 
 // lee el log: lecturas completas, estado del lector, ultimos ajustes y ultimo barrido
 let cache = { size: -1, filas: [], estado: "", ajustes: null, barrido: null };
@@ -22,9 +22,10 @@ function leer() {
     const k = linea.indexOf(";"); if (k < 0) continue;
     const t = linea.slice(0, k), s = linea.slice(k + 1).trim();
     if (s.startsWith("#AJUSTES")) {
-      const m = s.match(/vcal=([-\d.]+) ical=([-\d.]+) fase=(-?\d+)(?: fpobj=([\d.]+) paso=([\d.]+))?/);
-      // fpobj y paso solo los manda el programa del 28-nov; con el anterior quedan en null
-      if (m) ajustes = { t, vcal: +m[1], ical: +m[2], fase: +m[3], fpobj: m[4] ? +m[4] : null, paso: m[5] ? +m[5] : null };
+      const m = s.match(/vcal=([-\d.]+) ical=([-\d.]+) fase=(-?\d+)(?: fpobj=([\d.]+) paso=([\d.]+))?(?: sim=(\d+) simh=([\d.]+))?/);
+      // fpobj, paso, sim y simh solo los manda el programa del 28-nov; con el anterior quedan en null
+      const n = (x) => (x ? +x : null);
+      if (m) ajustes = { t, vcal: +m[1], ical: +m[2], fase: +m[3], fpobj: n(m[4]), paso: n(m[5]), sim: n(m[6]), simh: n(m[7]) };
       continue;
     }
     if (s.startsWith("#BARRIDO")) {
@@ -34,7 +35,7 @@ function leer() {
       continue;
     }
     if (/^#(conectado|error|enviado)/.test(s)) { estado = s.slice(1); continue; }
-    const m = s.match(/^V=([\d.]+) V\s+I=([\d.]+) A\s+P=([-\d.]+) W\s+S=([\d.]+) VA\s+Q=([-\d.]+) VAR\s+FP=([-\d.]+)\s+phi=([-\d.]+)(?:\s+C_nec=([-\d.]+) uF\s+pasos=(\d+))?(?:\s+fase=(-?\d+))?/);
+    const m = s.match(/^V=([\d.]+) V\s+I=([\d.]+) A\s+P=([-\d.]+) W\s+S=([\d.]+) VA\s+Q=([-\d.]+) VAR\s+FP=([-\d.]+)\s+phi=([-\d.]+)(?:\s+C_nec=([-\d.]+) uF\s+pasos=(\d+))?(?:\s+fase=(-?\d+))?(?:\s+sim=(\d+))?/);
     if (!m) continue;
     const r = { n: filas.length + 1, t };
     CAMPOS.forEach((c, i) => { if (m[i + 1] !== undefined) r[c] = +m[i + 1]; });
@@ -54,7 +55,7 @@ const resumen = (filas) => {
   return o;
 };
 const json = (res, obj) => { res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }); res.end(JSON.stringify(obj)); };
-const PERMITIDO = /^(fase -?\d{1,3}|vcal \d{1,2}(\.\d{1,6})?|ical \d{1,2}(\.\d{1,6})?|fpobj (0\.\d{1,3}|1(\.0{1,3})?)|paso \d{1,3}(\.\d{1,3})?|barrido|info)$/;
+const PERMITIDO = /^(fase -?\d{1,3}|vcal \d{1,2}(\.\d{1,6})?|ical \d{1,2}(\.\d{1,6})?|fpobj (0\.\d{1,3}|1(\.0{1,3})?)|paso \d{1,3}(\.\d{1,3})?|sim [0-4]|simh \d{1,2}(\.\d{1,3})?|barrido|info)$/;
 
 http.createServer((req, res) => {
   const u = new URL(req.url, "http://localhost");

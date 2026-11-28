@@ -29,6 +29,9 @@
   Desde el 28/nov/2026 tambien (para la demostracion con bobinas):
     fpobj X     -> FP objetivo del banco de capacitores (0.50 a 0.999)
     paso X      -> microfaradios por LED (0.1 a 100)
+    sim N       -> suma N bobinas SIMULADAS en paralelo (0 a 4) para bajar el FP sin conectar nada.
+                   No se guarda: al reiniciar vuelve a 0. El LCD muestra "FP*" mientras hay simuladas.
+    simh X      -> inductancia de cada bobina simulada en henrios (0.1 a 20), se guarda
 */
 
 #include <Wire.h>
@@ -75,6 +78,12 @@ const int   LEDS[4]      = {25, 26, 27, 14};   // paso 1, 2, 3, 4
 float FP_OBJETIVO  = 0.95;
 float C_PASO_UF    = 5.0;                      // microfaradios por paso (LED)
 
+// ---------- BOBINAS SIMULADAS ----------
+// Cada bobina ideal de SIM_H henrios en paralelo con la red mete Q = V^2 / (2*pi*f*L) de reactiva
+// y nada de potencia activa. Se suma a la Q medida y se recalculan S, I y FP.
+int   SIM_N = 0;        // no se guarda en la memoria: siempre arranca sin simuladas
+float SIM_H = 1.0;      // 1 H a 114 V = ~34.5 VAR y ~0.30 A
+
 void mostrarPasos(int pasos) {
   for (int k = 0; k < 4; k++) digitalWrite(LEDS[k], k < pasos ? HIGH : LOW);
 }
@@ -89,7 +98,8 @@ double covarianza(int n, double mV, double mI, int k) {
 }
 
 void imprimirAjustes() {
-  Serial.printf("#AJUSTES vcal=%.5f ical=%.5f fase=%d fpobj=%.3f paso=%.2f\n", VCAL, ICAL, FASE, FP_OBJETIVO, C_PASO_UF);
+  Serial.printf("#AJUSTES vcal=%.5f ical=%.5f fase=%d fpobj=%.3f paso=%.2f sim=%d simh=%.2f\n",
+                VCAL, ICAL, FASE, FP_OBJETIVO, C_PASO_UF, SIM_N, SIM_H);
 }
 
 void comandos() {
@@ -105,6 +115,14 @@ void comandos() {
   else if (c.startsWith("paso ")) {
     float x = c.substring(5).toFloat();
     if (x >= 0.1 && x <= 100) { C_PASO_UF = x; prefs.putFloat("paso", x); }
+  }
+  else if (c.startsWith("simh ")) {
+    float x = c.substring(5).toFloat();
+    if (x >= 0.1 && x <= 20) { SIM_H = x; prefs.putFloat("simh", x); }
+  }
+  else if (c.startsWith("sim ")) {
+    int x = c.substring(4).toInt();
+    if (x >= 0 && x <= 4) SIM_N = x;
   }
   else if (c == "barrido") { barrido = true; }
   else if (c != "info") return;
@@ -123,6 +141,7 @@ void setup() {
   FASE = prefs.getInt("fase", FASE);
   FP_OBJETIVO = prefs.getFloat("fpobj", FP_OBJETIVO);
   C_PASO_UF   = prefs.getFloat("paso", C_PASO_UF);
+  SIM_H       = prefs.getFloat("simh", SIM_H);
   Serial.println("Medidor de factor de potencia (ESP32) listo");
   imprimirAjustes();
 
@@ -185,9 +204,17 @@ void loop() {
   if (Irms < 0.10 || Vrms < 50) { P = 0; Irms = 0; S = 0; }
   if (Vrms < 50) Vrms = 0;
 
+  if (P > S) P = S;                                  // FP no puede pasar de 1
+  double Q = sqrt(S * S - P * P > 0 ? S * S - P * P : 0);
+
+  // bobinas simuladas: suman reactiva (sin potencia activa); la corriente sube con la nueva S
+  if (SIM_N > 0 && Vrms >= 50) {
+    Q += SIM_N * Vrms * Vrms / (2 * PI * FRECUENCIA * SIM_H);
+    S = sqrt(P * P + Q * Q);
+    Irms = S / Vrms;
+  }
+
   double FP = (S > 0) ? P / S : 0;
-  if (FP > 1) FP = 1;
-  double Q   = sqrt(S * S - P * P > 0 ? S * S - P * P : 0);
   double phi = acos(FP) * 180.0 / PI;
 
   // Capacitor necesario: Qc = Q - P*tan(acos(FP_OBJETIVO)),  C = Qc / (2*pi*f*V^2)
@@ -203,11 +230,11 @@ void loop() {
   // Pantalla: "V:110.9 I:0.412A" / "FP:0.62 C:12.4uF"
   char l1[17], l2[17];
   snprintf(l1, sizeof(l1), "V:%-5.1f I:%5.3fA", Vrms, Irms);
-  snprintf(l2, sizeof(l2), "FP:%4.2f C:%4.1fuF", FP, cNecUF);
+  snprintf(l2, sizeof(l2), "FP%c%4.2f C:%4.1fuF", SIM_N > 0 ? '*' : ':', FP, cNecUF);   // "FP*" = con bobinas simuladas
   lcd.setCursor(0, 0); lcd.print(l1);
   lcd.setCursor(0, 1); lcd.print(l2);
 
-  Serial.printf("V=%.1f V  I=%.3f A  P=%.1f W  S=%.1f VA  Q=%.1f VAR  FP=%.3f  phi=%.1f  C_nec=%.1f uF  pasos=%d  fase=%d\n",
-                Vrms, Irms, P, S, Q, FP, phi, cNecUF, pasos, FASE);
+  Serial.printf("V=%.1f V  I=%.3f A  P=%.1f W  S=%.1f VA  Q=%.1f VAR  FP=%.3f  phi=%.1f  C_nec=%.1f uF  pasos=%d  fase=%d  sim=%d\n",
+                Vrms, Irms, P, S, Q, FP, phi, cNecUF, pasos, FASE, SIM_N);
   delay(500);
 }
